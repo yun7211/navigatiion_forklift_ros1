@@ -1,0 +1,6 @@
+#for a given trajectory return the footprint (this is returned in the constraints.constraints_outer struct (inner constraints).
+agv_nav_msgs/RobotTarget target
+agv_nav_msgs/Path path
+---
+agv_nav_msgs/RobotConstraints constraints
+# more stuff?

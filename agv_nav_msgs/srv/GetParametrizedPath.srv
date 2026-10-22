@@ -1,0 +1,10 @@
+#for a given target and map return the found path
+agv_nav_msgs/RobotTarget target
+nav_msgs/OccupancyGrid map
+agv_nav_msgs/VectorMap vector_map
+agv_nav_msgs/GeoFence geofence
+float32 max_planning_time
+agv_nav_msgs/PathParameters params
+---
+agv_nav_msgs/Path path
+bool valid

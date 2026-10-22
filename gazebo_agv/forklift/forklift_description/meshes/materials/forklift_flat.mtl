@@ -1,0 +1,37 @@
+# Flat diffuse colours for the recovered SM_Forklift_* meshes.
+#
+# Why this file exists: 29 of the 30 recovered .obj files carry no
+# mtllib/usemtl/vt/vn at all, so gz-common's OBJLoader assigns them no
+# material and ogre2 falls back to Default/White. The albedo/normal/ORM PNGs
+# in this directory are UDIM-tiled and are referenced only through assimp's
+# unsubstituted <UDIM> placeholder (T_Forklift_B1_Albedo.%3CUDIM%3E.png),
+# which nothing in the Fortress stack expands, so no texture can be wired in.
+# Flat Kd is the mechanism that works end to end: OBJLoader maps Kd to
+# SetDiffuse, and with no map_Kd there is no path left to fail silently.
+#
+# The names and values mirror the <material> palette in
+# urdf/forklift_b.xacro, and test_forklift_xacro.py asserts that they agree
+# part by part -- change a colour in one place and you must change it in both.
+# forklift_tine is deliberately absent: the fork tines are URDF primitives,
+# not meshes, so no .obj references it.
+
+newmtl forklift_charcoal
+Kd 0.22 0.22 0.22
+
+newmtl forklift_steel
+Kd 0.60 0.62 0.65
+
+newmtl forklift_white
+Kd 0.85 0.85 0.85
+
+newmtl forklift_chain
+Kd 0.35 0.35 0.38
+
+newmtl forklift_rubber
+Kd 0.06 0.06 0.07
+
+# d is dissolve: 0.45 opaque here, i.e. 0.55 transparent, matching the alpha
+# of the forklift_glass <color rgba> in the xacro.
+newmtl forklift_glass
+Kd 0.82 0.86 0.88
+d 0.45

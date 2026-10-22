@@ -1,0 +1,71 @@
+<?xml version="1.0"?>
+<launch>
+
+  <!-- ForkliftB 单机器人启动入口：仓库 (warehouse) 场景 -->
+  <arg name="robot_id" default="1" />
+  <arg name="tf_prefix" value="robot$(arg robot_id)" />
+  <arg name="use_amcl" default="true" />
+  <arg name="pickup_planner" default="agv_local_planning" />
+  <arg name="robot_pose_x" default="2.0" />
+  <arg name="robot_pose_y" default="0.0" />
+  <arg name="robot_pose_yaw" default="0.0" />
+
+  <!-- 加载全局和机器人特定的参数 -->
+  <rosparam command="load"
+    file="$(find agv_nav_params)/config/global.cfg" />
+  <rosparam command="load"
+    file="$(find agv_nav_params)/config/citi1_simulation.cfg" />
+
+  <!-- 仓库 Gazebo 场景 (warehouse_scene/warehouse.world) -->
+  <include file="$(find gazebo_worlds_agv)/launch/warehouse_world.launch" />
+
+  <!-- spawn 叉车 (xacro，带激光) -->
+  <include
+    file="$(find forklift_simulator)/launch/spawn_forklift_xacro.launch">
+    <arg name="robot_name" value="forklift_$(arg robot_id)" />
+    <arg name="robot_namespace" value="/$(arg tf_prefix)" />
+    <arg name="tf_prefix" value="$(arg tf_prefix)" />
+    <arg name="x" value="$(arg robot_pose_x)" />
+    <arg name="y" value="$(arg robot_pose_y)" />
+  </include>
+
+  <!-- 启动地图服务器 (仓库地图) -->
+  <include
+    file="$(find gazebo_worlds_agv)/launch/warehouse_map_server.launch" />
+
+  <!-- AMCL 定位：发布 map -> robotN/odom (初值对齐 spawn 位姿) -->
+  <include file="$(find agv_nav_launch)/launch/localization.launch">
+    <arg name="robot_id" value="$(arg robot_id)" />
+    <arg name="use_amcl" value="$(arg use_amcl)" />
+    <arg name="initial_pose_x" value="$(arg robot_pose_x)" />
+    <arg name="initial_pose_y" value="$(arg robot_pose_y)" />
+    <arg name="initial_pose_yaw" value="$(arg robot_pose_yaw)" />
+  </include>
+
+  <!-- 点击式目标客户端 -->
+  <node pkg="agv_nav_vehicle_execution"
+    type="point_n_click_target_client"
+    name="point_n_click_target_client_forklift$(arg robot_id)" output="screen">
+    <param name="load_operation" value="false" />
+    <rosparam param="robot_ids" subst_value="true">[$(arg robot_id)]</rosparam>
+    <param name="multiple_vehicles" value="true" />
+  </node>
+
+  <!-- 假目标协调器 -->
+  <node pkg="agv_nav_coordinator_fake" type="coordinator_fake_node"
+    name="coordinator_fake_node" output="screen">
+    <param name="multiple_vehicles" value="true" />
+    <param name="use_ct" value="false" />
+  </node>
+
+  <!-- ForkliftB 机器人特定的任务（控制、规划、执行） -->
+  <include file="$(find agv_nav_launch)/launch/forklift_sim.launch">
+    <arg name="robot_id" value="$(arg robot_id)" />
+    <arg name="pickup_planner" value="$(arg pickup_planner)" />
+  </include>
+
+  <!-- RViz 可视化工具 -->
+  <node name="rviz" pkg="rviz" type="rviz"
+    args="-d $(find cititruck_description)/launch/cititruck.rviz" />
+
+</launch>

@@ -1,0 +1,127 @@
+
+# -------------------------------------------------------------------------
+# Frame & map
+# -------------------------------------------------------------------------
+map_frame: "map"
+xy_resolution: 0.25         # grid cell size (m) — fine enough for 1.8 m wide car
+
+# -------------------------------------------------------------------------
+# Vehicle geometry
+# -------------------------------------------------------------------------
+car_length:        4.5     # bumper-to-bumper (m)
+car_width:         1.8     # mirror-to-mirror (m)
+car_track_width:   1.58    # left-to-right wheel contact patch spacing (m)
+planner_wheelbase: 2.7     # front-to-rear axle (m)
+min_turning_radius: 5.5    # at full steering lock (m)
+
+# -------------------------------------------------------------------------
+# Collision margins  (see stack explanation at top)
+# -------------------------------------------------------------------------
+plan_margin:              0.15   # hard footprint inflation each side (m)
+hard_obstacle_margin:     0.05   # extra binary inflation on top (m)
+soft_obstacle_margin:     0.30   # clearance cost zone beyond hard box (m)
+obstacle_clearance_weight: 0.75  # cost multiplier inside soft zone
+clearance_relaxation_radius: 2.5 # relax clearance cost within 2.5 m of
+                                 # start/goal so tight terminal maneuvers
+                                 # remain feasible
+
+# -------------------------------------------------------------------------
+# Planner search
+# -------------------------------------------------------------------------
+planner_step_size:     0.25   # smaller primitives reduce terminal wiggles
+steer_samples:         11     # denser steering lattice for cleaner parking maneuvers
+goal_pos_thresh:       0.40   # accept goal if within 40 cm (m)
+goal_yaw_thresh:       0.15   # accept goal if within ~8.6° (rad)
+analytic_every_n:      10     # attempt Dubins/RS shot every N expansions
+analytic_radius:       12.0   # only attempt analytic shot within 12 m of goal
+analytic_endpoint_tol: 0.50   # analytic path must land within 50 cm of goal
+final_snap_pos:        0.35   # snap last pose to exact goal if within 35 cm
+final_snap_yaw:        0.35   # snap last yaw to exact goal if within 20°
+detour_ratio:          3.0    # reject analytic shot if > 3× straight-line dist
+
+# Motion penalties
+#   penalty_reverse: 0.5 means each reverse metre costs 1.5× a forward metre.
+#   Applied to both grid expansions AND analytic (RS) shots so the planner
+#   never gets reverse arcs for free.
+#   Raise toward 1.0 for a strong forward-only preference.
+#   Raise toward 2.0+ to almost completely forbid reversing.
+penalty_reverse:       0.15   # allow backing up when it is the natural maneuver
+penalty_steer:         0.005  # small cost per radian of steering angle
+penalty_steer_change:  0.04   # cost per radian of steering change (smoothness)
+penalty_direction_change: 0.75 # discourage forward/reverse shuffle near the goal
+
+# -------------------------------------------------------------------------
+# Terminal maneuver safety
+# -------------------------------------------------------------------------
+terminal_safety_extra_margin:      0.08   # extra margin at goal only (m)
+terminal_goal_pullback_step:       0.15   # pullback step size (m)
+terminal_goal_pullback_max_distance: 2.0  # max pullback from requested goal (m)
+chain_start_min_backtrack:         2.5    # min backtrack on next plan chain (m)
+chain_start_clearance_padding:     0.05
+
+# -------------------------------------------------------------------------
+# Footprint display in RViz
+# -------------------------------------------------------------------------
+footprint_display_margin: 0.0   # extra visual margin (m) — 0 = exact footprint
+footprint_spacing:        1.2   # publish one footprint marker every 1.2 m
+
+# -------------------------------------------------------------------------
+# Live odometry replanning (disabled by default — set true for live robot)
+# -------------------------------------------------------------------------
+use_live_start_from_odom:    false
+live_start_topic:            "/odom"
+odom_replan_min_translation: 0.30
+odom_replan_min_yaw:         0.20
+odom_replan_min_interval_s:  0.8
+
+# -------------------------------------------------------------------------
+# Path smoother — cubic B-spline
+#   Blends each interior waypoint toward a uniform cubic B-spline fit.
+#   Result is C2-continuous (smooth curvature) — required for MPC.
+#   blend: 0.0 = no change, 1.0 = pure spline
+# -------------------------------------------------------------------------
+smoother_bspline_blend:      0.35   # stay visibly closer to the raw Hybrid A* path
+smoother_max_point_shift:    0.12   # max lateral move per waypoint (m); 0 disables cap
+smoother_goal_lock_distance: 2.5    # lock the last 2.5 m near goal (m)
+smoother_cusp_guard_points:  3      # lock N waypoints either side of cusps
+
+# -------------------------------------------------------------------------
+# Reference trajectory / curvature kappa(s)
+#   Professor-style derivative curvature:
+#     B-spline path -> cubic spline fit x(s), y(s) -> analytic derivatives
+#     -> Savitzky-Golay filtering -> bounded dκ/ds -> short arc-length
+#        low-pass smoothing for rounded κ(s) and δ(t) transitions.
+#   Curvature remains signed: + left turn, - right turn, 0 straight.
+# -------------------------------------------------------------------------
+trajectory_resample_ds:      0.05   # target spacing for published reference knots (m)
+curvature_resample_ds:       0.025  # higher-res derivative spacing for κ(s) (m)
+curvature_filter_window:     9      # odd moving-average window; still local
+curvature_rate_limit:        0.06   # max |dκ/ds| (1/m²), smooths vertical jumps
+steering_rate_limit:         0.35   # max |dδ/dt| (rad/s), smooths feedforward steering
+acceleration_filter_window:  11     # odd window for final a(t) smoothing
+
+# -------------------------------------------------------------------------
+# Velocity profile
+#   v_max       = 4.0 m/s (~14.4 km/h) — normal parking lot / slow urban
+#   a_lat_max   = 2.0 m/s² — comfortable cornering (ISO 2631 limit is 2.5)
+#   On a 5.5 m turn radius: v_curv = sqrt(2.0*5.5) = 3.32 m/s
+#   → curvature caps speed to 3.32 m/s at full steering lock, vel_max
+#     (4.0 m/s) is only reached on straight or gently curved segments.
+# -------------------------------------------------------------------------
+vel_max:           4.0    # max forward speed (m/s)  ~14.4 km/h
+vel_max_reverse:   2.0    # max reverse speed (m/s)  ~ 5.4 km/h
+vel_accel_max:     1.5    # max longitudinal acceleration (m/s²)
+vel_decel_max:     2.5    # max longitudinal deceleration (m/s²)
+vel_jerk_max:      1.2    # jerk limit for softer S-curve-like v_ref smoothing (m/s³)
+vel_lat_accel_max: 2.0    # lateral acceleration budget (m/s²)
+vel_min_curv:      0.5    # floor speed on tight curves (m/s)
+
+
+# =============================================================================
+# Dynamic bicycle MPC controller
+# -----------------------------------------------------------------------------
+#   Tracks the planner output (path + velocity profile + steering/accel IK).
+#   The planner's v_ref is used as vx_ref, with vy_ref = 0 and
+#   r_ref = vx_ref / wheelbase * tan(delta_ref).
+#   Horizon = N · dt = 20 · 0.1 s = 2.0 s lookahead.
+# =============================================================================

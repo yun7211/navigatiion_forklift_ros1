@@ -1,0 +1,54 @@
+<?xml version="1.0"?>
+<package format="2">
+  <name>agv_nav_vehicle_execution</name>
+  <version>0.4.0</version>
+  <description>The agv_nav_vehicle_execution package</description>
+
+  <maintainer email="henrik.andreasson@oru.se">Henrik Andreasson</maintainer>
+  <maintainer email="federico.pecora@oru.se">Federico Pecora</maintainer>
+  <license>TODO</license>
+
+  <build_depend>cmake_modules</build_depend>
+
+  <buildtool_depend>catkin</buildtool_depend>
+
+  <build_depend>roscpp</build_depend>
+  <build_depend>sensor_msgs</build_depend>
+  <build_depend>std_msgs</build_depend>
+  <build_depend>std_srvs</build_depend>
+  <build_depend>nav_msgs</build_depend>
+  <build_depend>agv_nav_msgs</build_depend>
+  <build_depend>agv_nav_generic</build_depend>
+  <build_depend>agv_nav_rviz</build_depend>
+  <build_depend>agv_nav_conversions</build_depend>
+  <build_depend>agv_nav_geometry</build_depend>
+  <build_depend>agv_nav_node_utils</build_depend>
+  <build_depend>agv_nav_trajectory_processor</build_depend>
+  <build_depend>agv_nav_constraint_extract</build_depend>
+  <build_depend>tf</build_depend>
+  <build_depend>laser_geometry</build_depend>
+  <build_depend>eigen</build_depend>
+  <build_depend>boost</build_depend>
+
+  <exec_depend>roscpp</exec_depend>
+  <exec_depend>sensor_msgs</exec_depend>
+  <exec_depend>std_msgs</exec_depend>
+  <exec_depend>std_srvs</exec_depend>
+  <exec_depend>nav_msgs</exec_depend>
+  <exec_depend>agv_nav_msgs</exec_depend>
+  <exec_depend>agv_nav_generic</exec_depend>
+  <exec_depend>agv_nav_rviz</exec_depend>
+  <exec_depend>agv_nav_conversions</exec_depend>
+  <exec_depend>agv_nav_geometry</exec_depend>
+  <exec_depend>agv_nav_node_utils</exec_depend>
+  <exec_depend>agv_nav_trajectory_processor</exec_depend>
+  <exec_depend>agv_nav_constraint_extract</exec_depend>
+  <exec_depend>tf</exec_depend>
+  <exec_depend>laser_geometry</exec_depend>
+  <exec_depend>eigen</exec_depend>
+  <exec_depend>boost</exec_depend>
+
+  <export>
+
+  </export>
+</package>

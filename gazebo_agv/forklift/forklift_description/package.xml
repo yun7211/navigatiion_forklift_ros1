@@ -1,0 +1,22 @@
+<?xml version="1.0"?>
+<package format="2">
+  <name>forklift_description</name>
+  <version>0.1.0</version>
+  <description>Forklift description with dual fisheye cameras and a 16-beam lidar (ROS1 Noetic port from Gazebo Fortress).</description>
+  <maintainer email="wh2007200411@gmail.com">Wang Han (upstream)</maintainer>
+  <license>BSD</license>
+
+  <buildtool_depend>catkin</buildtool_depend>
+
+  <build_depend>urdf</build_depend>
+  <build_depend>xacro</build_depend>
+
+  <exec_depend>urdf</exec_depend>
+  <exec_depend>xacro</exec_depend>
+  <exec_depend>gazebo_plugins_agv</exec_depend>
+  <exec_depend>gazebo_plugins</exec_depend>
+  <exec_depend>robot_state_publisher</exec_depend>
+
+  <export>
+  </export>
+</package>

@@ -1,0 +1,35 @@
+# AMCL parameters for the CitiTruck simulation (ROS1 Noetic).
+# Frame ids, initial pose and use_sim_time are set in
+# agv_nav_launch/launch/localization.launch; this file only carries the filter tuning.
+
+# Motion model: single-steering-wheel (non-holonomic) truck, modeled as diff.
+odom_model_type: "diff"
+odom_alpha1: 0.2
+odom_alpha2: 0.2
+odom_alpha3: 0.2
+odom_alpha4: 0.2
+odom_alpha5: 0.2
+
+# Laser model (LS2000 nav laser: 630 beams, 360 deg FOV, 0.1-20 m, 16 Hz).
+laser_model_type: "likelihood_field"
+laser_max_range: 19.5
+laser_max_beams: 80
+laser_z_hit: 0.95
+laser_z_rand: 0.05
+laser_sigma_hit: 0.2
+
+# Particle filter.
+min_particles: 200
+max_particles: 2000
+kld_err: 0.05
+update_min_d: 0.10
+update_min_a: 0.10
+resample_interval: 1
+
+# TF / timing.
+transform_tolerance: 0.5
+recovery_alpha_slow: 0.0
+recovery_alpha_fast: 0.0
+
+# Map: subscribe to the /map topic published by map_server.
+use_map_topic: true

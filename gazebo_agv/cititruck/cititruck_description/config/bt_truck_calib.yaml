@@ -1,0 +1,4 @@
+# B-Truck 传感器外参标定（空 = 所有传感器零偏移，用于仿真）。
+# sensor_calibration_assembly 宏读取此文件，键为 sensor_id，
+# 值为 [x, y, z, roll, pitch, yaw]。
+resulting_transforms: {}

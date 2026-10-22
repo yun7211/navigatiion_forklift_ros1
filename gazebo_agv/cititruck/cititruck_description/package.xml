@@ -1,0 +1,28 @@
+<?xml version="1.0"?>
+<package format="2">
+  <name>cititruck_description</name>
+  <version>0.4.0</version>
+  <description>The cititruck_description package</description>
+
+  <maintainer email="henrik.andreasson@oru.se">Henrik Andreasson</maintainer>
+  <license>TODO</license>
+
+  <buildtool_depend>catkin</buildtool_depend>
+
+
+
+  <build_depend>urdf</build_depend>
+  <build_depend>xacro</build_depend>
+
+  <exec_depend>urdf</exec_depend>
+  <exec_depend>xacro</exec_depend>
+  <exec_depend>kobuki_description</exec_depend>
+  <exec_depend>create_description</exec_depend>
+  <exec_depend>kinect2_description</exec_depend>
+  <exec_depend>velodyne_description</exec_depend>
+  <exec_depend>asus_description</exec_depend>
+
+  <export>
+
+  </export>
+</package>

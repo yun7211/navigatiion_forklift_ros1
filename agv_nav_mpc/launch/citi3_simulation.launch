@@ -1,0 +1,7 @@
+<launch>    
+    <rosparam command="load" file="$(find agv_nav_params)/config/citi3_simulation.cfg" />
+
+    <node pkg="agv_nav_mpc" type="controller_node" name="robot3" output="screen">
+        <param name="robot_id" value="3" />
+    </node>
+</launch>

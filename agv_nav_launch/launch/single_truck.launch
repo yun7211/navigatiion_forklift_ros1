@@ -1,0 +1,59 @@
+<?xml version="1.0"?>
+<launch>
+
+  <arg name="robot_id" default="1" />
+  <arg name="tf_prefix" value="robot$(arg robot_id)" />
+  <arg name="use_yolo" default="false" />
+  <arg name="yolo_model_path" default="" />
+
+  <rosparam command="load"
+    file="$(find agv_nav_params)/config/global.cfg" />
+  <rosparam command="load"
+    file="$(find agv_nav_params)/config/citi1_simulation.cfg" />
+
+  <include
+    file="$(find cititruck_gazebo)/launch/cititruck_basement.launch" />
+  <include
+    file="$(find gazebo_worlds_agv)/launch/basement_map_server.launch" />
+  <!--include file="$(find agv_nav_mpc)/launch/citi1_simulation.launch"/ -->
+
+  <!-- AMCL 定位：LS2000 (nav) 激光，初值对齐 spawn 位姿 -->
+  <include file="$(find agv_nav_launch)/launch/localization.launch">
+    <arg name="robot_id" value="$(arg robot_id)" />
+    <arg name="use_amcl" value="true" />
+    <arg name="laser_topic" value="sensors/laser2d_top" />
+    <arg name="amcl_config" value="$(find agv_nav_params)/config/amcl_cititruck.yaml" />
+    <arg name="initial_pose_x" value="5.029" />
+    <arg name="initial_pose_y" value="13.538" />
+  </include>
+
+  <!-- YOLO 托盘检测（需提供 ONNX 模型，use_yolo:=true 时启用） -->
+  <include if="$(arg use_yolo)"
+           file="$(find agv_nav_launch)/launch/yolo_detection.launch">
+    <arg name="robot_id" value="$(arg robot_id)" />
+    <arg name="model_path" value="$(arg yolo_model_path)" />
+  </include>
+
+  <node pkg="agv_nav_vehicle_execution"
+    type="point_n_click_target_client"
+    name="point_n_click_target_client_citi1" output="screen">
+    <param name="load_operation" value="false" />
+    <rosparam param="robot_ids">[1]</rosparam>
+    <param name="multiple_vehicles" value="true" />
+  </node>
+
+  <node pkg="agv_nav_coordinator_fake" type="coordinator_fake_node"
+    name="coordinator_fake_node" output="screen">
+    <param name="multiple_vehicles" value="true" />
+    <param name="use_ct" value="false" />
+  </node>
+
+  <!-- ALL ROBOT SPECIFIC TASKS -->
+  <include file="$(find agv_nav_launch)/launch/cititruck_sim.launch">
+    <arg name="robot_id" value="$(arg robot_id)" />
+  </include>
+
+  <node name="rviz" pkg="rviz" type="rviz"
+    args="-d $(find cititruck_description)/launch/cititruck.rviz" />
+
+</launch>

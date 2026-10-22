@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<launch>
+
+  <env name="GAZEBO_MODEL_PATH" value="$(optenv GAZEBO_MODEL_PATH):$(find forklift_simulator)/models"/>
+  <env name="GAZEBO_RESOURCE_PATH" value="$(optenv GAZEBO_RESOURCE_PATH):$(find forklift_simulator)/models"/>
+
+  <!-- ForkliftB 专用启动入口：加载两倍大小的 basement 世界和单舵轮插件 -->
+  <arg name="robot_name" default="forklift_b"/>
+  <arg name="robot_namespace" default="/forklift_b"/>
+  <arg name="tf_prefix" default="forklift_b"/>
+  <arg name="x" default="5.029"/>
+  <arg name="y" default="13.538"/>
+  <arg name="z" default="0.3"/>
+
+  <!-- 加载扩大的世界环境 -->
+  <include file="$(find forklift_simulator)/launch/basement_2x_world_paused.launch">
+    <arg name="paused" value="false"/>
+    <arg name="gui" value="true"/>
+  </include>
+
+  <!-- 加载 ForkliftB 描述 (xacro，带传感器，供 AMCL 使用激光) -->
+  <param name="robot_description" command="$(find xacro)/xacro --inorder $(find forklift_description)/urdf/forklift_b.xacro sensor_prefix:=sensors/ controller_prefix:=controller/"/>
+
+  <!-- 在 Gazebo 中生成 ForkliftB 模型 -->
+  <node pkg="gazebo_ros" type="spawn_model" name="spawn_forklift" 
+        args="-unpause -urdf -model $(arg robot_name) -robot_namespace $(arg robot_namespace) -x $(arg x) -y $(arg y) -z $(arg z) -param robot_description" 
+        output="screen" />
+
+  <!-- 发布机器人状态树 (TF)，加 tf_prefix 使帧名带 robotN/ 前缀 -->
+  <node pkg="robot_state_publisher" type="robot_state_publisher" name="robot_state_publisher" output="screen">
+    <param name="publish_frequency" value="10" />
+    <param name="tf_prefix" value="$(arg tf_prefix)" />
+  </node>
+
+</launch>

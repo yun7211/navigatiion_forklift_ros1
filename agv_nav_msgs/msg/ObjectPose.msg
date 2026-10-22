@@ -1,0 +1,2 @@
+geometry_msgs/PoseStamped pose
+agv_nav_msgs/ObjectType object

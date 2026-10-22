@@ -1,0 +1,27 @@
+mass:               1500.0
+yaw_inertia:        2250.0
+lf:                 1.2
+lr:                 1.5
+Cf:                 60000.0
+Cr:                 60000.0
+vx_eps:             0.5
+slip_angle_limit:   0.5
+tire_force_limit:   8000.0
+integrate_rate_hz:  100.0
+publish_rate_hz:    50.0
+cmd_topic:          "/mpc_cmd"
+odom_frame:         "map"
+base_frame:         "base_link"
+a_min:    -5.0
+a_max:     3.0
+delta_min: -0.6
+delta_max:  0.6
+vx_min:    -5.0
+vx_max:    10.0
+vy_limit:   4.0
+yaw_rate_limit: 2.0
+
+# =============================================================================
+# Animated vehicle visualizer
+# Proportions scaled to match the real sedan above (4.5 x 1.8 m body)
+# =============================================================================

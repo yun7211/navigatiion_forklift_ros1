@@ -1,0 +1,15 @@
+<?xml version="1.0"?>
+<package format="2">
+  <name>agv_nav_params</name>
+  <version>0.4.0</version>
+  <description>The agv_nav_params package</description>
+
+  <maintainer email="henrik.andreasson@oru.se">Henrik Andreasson</maintainer>
+  <license>TODO</license>
+
+  <buildtool_depend>catkin</buildtool_depend>
+
+  <export>
+
+  </export>
+</package>

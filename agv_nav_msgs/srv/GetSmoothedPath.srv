@@ -1,0 +1,10 @@
+# Computes a smoothed path with a given map and a given original path
+agv_nav_msgs/RobotTarget target
+agv_nav_msgs/Path path 
+nav_msgs/OccupancyGrid map
+agv_nav_msgs/RobotConstraints constraints
+int32 segmentaion_id
+---
+agv_nav_msgs/Path path 
+agv_nav_msgs/RobotConstraints constraints
+int32 segmentaion_id

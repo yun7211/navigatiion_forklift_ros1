@@ -1,0 +1,41 @@
+<?xml version="1.0"?>
+<launch>
+
+  <!-- Localization layer for one robot. Publishes the map->odom TF edge so the
+       full chain map -> robot$(id)/odom -> robot$(id)/base_footprint -> sensors
+       is connected. With use_amcl:=false a static identity map->odom transform
+       is published instead and the chain degrades to pure encoder odometry. -->
+
+  <arg name="robot_id" default="1"/>
+  <arg name="tf_prefix" value="robot$(arg robot_id)"/>
+  <arg name="use_amcl" default="true"/>
+  <!-- Spawn pose, used as the AMCL initial pose estimate. -->
+  <arg name="initial_pose_x" default="0.0"/>
+  <arg name="initial_pose_y" default="0.0"/>
+  <arg name="initial_pose_yaw" default="0.0"/>
+  <!-- Scan topic (namespace-relative); the fork-front nav laser is clear of the
+       forks and pallet, the top LS2000 laser is reserved for the safety region. -->
+  <arg name="laser_topic" default="sensors/laser2d_floor"/>
+  <!-- AMCL parameter file; robots with a different sensor suite override this. -->
+  <arg name="amcl_config" default="$(find agv_nav_params)/config/amcl.yaml"/>
+
+  <group ns="$(arg tf_prefix)">
+    <node if="$(eval arg('use_amcl'))" pkg="amcl" type="amcl" name="amcl" output="screen">
+      <rosparam command="load" file="$(arg amcl_config)"/>
+      <param name="use_map_topic" value="true"/>
+      <param name="base_frame_id" value="$(arg tf_prefix)/base_footprint"/>
+      <param name="odom_frame_id" value="$(arg tf_prefix)/odom"/>
+      <param name="global_frame_id" value="map"/>
+      <param name="initial_pose_x" value="$(arg initial_pose_x)"/>
+      <param name="initial_pose_y" value="$(arg initial_pose_y)"/>
+      <param name="initial_pose_a" value="$(arg initial_pose_yaw)"/>
+      <remap from="scan" to="$(arg laser_topic)"/>
+      <remap from="map" to="/map"/>
+    </node>
+
+    <!-- Fallback without AMCL: static map->odom identity. -->
+    <node unless="$(eval arg('use_amcl'))" pkg="tf" type="static_transform_publisher"
+          name="map_to_odom" args="0 0 0 0 0 0 map $(arg tf_prefix)/odom 100"/>
+  </group>
+
+</launch>

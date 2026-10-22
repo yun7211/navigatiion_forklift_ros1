@@ -1,0 +1,10 @@
+.cache/*
+build/*
+install/
+log/
+doxygen/*
+.vscode/*
+make_install.sh
+__pycache__/
+*.pyc
+.pytest_cache/

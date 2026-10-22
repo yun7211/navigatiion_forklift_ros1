@@ -1,0 +1,28 @@
+<?xml version="1.0"?>
+<package format="2">
+  <name>agv_nav_geometry</name>
+  <version>0.4.0</version>
+  <description>The agv_nav_geometry package</description>
+
+  <maintainer email="henrik.andreasson@oru.se">Henrik Andreasson</maintainer>
+  <license>TODO</license>
+
+  <build_depend>cmake_modules</build_depend>
+  
+  <buildtool_depend>catkin</buildtool_depend>
+  
+  <build_depend>agv_nav_generic</build_depend>
+  <build_depend>angles</build_depend>
+  <build_depend>eigen</build_depend>
+  <build_depend>boost</build_depend>
+
+  <exec_depend>agv_nav_generic</exec_depend>
+  <exec_depend>angles</exec_depend>
+  <exec_depend>eigen</exec_depend>
+  <exec_depend>boost</exec_depend>
+
+  <export>
+    <cpp cflags="-I${prefix}/include" lflags="-L${prefix}/lib -Wl,-rpath,${prefix}/lib -lagv_nav_geometry" />
+
+  </export>
+</package>

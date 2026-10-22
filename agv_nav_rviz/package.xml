@@ -1,0 +1,30 @@
+<?xml version="1.0"?>
+<package format="2">
+  <name>agv_nav_rviz</name>
+  <version>0.4.0</version>
+  <description>The agv_nav_rviz package</description>
+
+  <maintainer email="henrik.andreasson@oru.se">Henrik Andreasson</maintainer>
+  <license>TODO</license>
+
+  <build_depend>cmake_modules</build_depend>
+
+  <buildtool_depend>catkin</buildtool_depend>
+
+  <build_depend>agv_nav_conversions</build_depend>
+  <build_depend>agv_nav_generic</build_depend>
+  <build_depend>eigen</build_depend>
+  <build_depend>tf</build_depend>
+  <build_depend>visualization_msgs</build_depend>
+
+  <exec_depend>agv_nav_conversions</exec_depend>
+  <exec_depend>agv_nav_generic</exec_depend>
+  <exec_depend>eigen</exec_depend>
+  <exec_depend>tf</exec_depend>
+  <exec_depend>visualization_msgs</exec_depend>
+  
+  <export>
+    <cpp cflags="-I${prefix}/include" />
+
+  </export>
+</package>

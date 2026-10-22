@@ -1,0 +1,3 @@
+#get the current GeoFence from the AC mission server
+---
+agv_nav_msgs/GeoFence geo_fence

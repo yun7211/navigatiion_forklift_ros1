@@ -1,0 +1,9 @@
+# MPC-CBF tracking controller parameters (loaded into the node's private namespace).
+wheelbase: 2.0
+control_dt: 0.1
+horizon: 20
+max_speed: 0.4
+max_steering_angle: 0.7853981633974483   # rad, rear steering
+stop_distance: 0.3
+goal_tolerance: 0.03
+data_timeout: 1.0

@@ -1,0 +1,10 @@
+.git
+.docker-config
+build
+devel
+install
+logs
+*.bag
+*.log
+*.pyc
+__pycache__

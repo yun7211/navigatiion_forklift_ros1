@@ -1,0 +1,28 @@
+<?xml version="1.0"?>
+<launch>
+
+  <!-- 仅 spawn 叉车 (xacro，带传感器)，不加载世界。
+       供仓库等外部世界配合使用。 -->
+  <arg name="robot_name" default="forklift_b"/>
+  <arg name="robot_namespace" default="/forklift_b"/>
+  <arg name="tf_prefix" default="forklift_b"/>
+  <arg name="x" default="0.0"/>
+  <arg name="y" default="0.0"/>
+  <arg name="z" default="0.3"/>
+
+  <!-- 叉车描述 (xacro，带激光/相机，供 AMCL 使用) -->
+  <param name="robot_description"
+         command="$(find xacro)/xacro --inorder $(find forklift_description)/urdf/forklift_b.xacro sensor_prefix:=sensors/ controller_prefix:=controller/"/>
+
+  <!-- 在 Gazebo 中生成叉车模型 -->
+  <node pkg="gazebo_ros" type="spawn_model" name="spawn_forklift"
+        args="-unpause -urdf -model $(arg robot_name) -robot_namespace $(arg robot_namespace) -x $(arg x) -y $(arg y) -z $(arg z) -param robot_description"
+        output="screen" />
+
+  <!-- 发布机器人状态树 (TF)，加 tf_prefix 使帧名带 robotN/ 前缀 -->
+  <node pkg="robot_state_publisher" type="robot_state_publisher" name="robot_state_publisher" output="screen">
+    <param name="publish_frequency" value="10" />
+    <param name="tf_prefix" value="$(arg tf_prefix)" />
+  </node>
+
+</launch>

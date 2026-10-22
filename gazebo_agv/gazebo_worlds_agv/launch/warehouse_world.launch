@@ -1,0 +1,23 @@
+<?xml version="1.0"?>
+<launch>
+
+  <!-- 仓库 Gazebo 场景 (从 extracted 迁移，Gazebo Classic SDF 1.7)。
+       world 文件里用 model://sim_env/models/... 引用模型，
+       需把 warehouse_scene 目录加入 GAZEBO_MODEL_PATH。 -->
+  <arg name="world_name" default="$(find gazebo_worlds_agv)/warehouse_scene/warehouse.world"/>
+  <arg name="paused" default="false"/>
+  <arg name="gui" default="true"/>
+
+  <env name="GAZEBO_MODEL_PATH"
+       value="$(find gazebo_worlds_agv)/warehouse_scene:$(optenv GAZEBO_MODEL_PATH)"/>
+
+  <include file="$(find gazebo_ros)/launch/empty_world.launch">
+    <arg name="world_name" value="$(arg world_name)"/>
+    <arg name="paused" value="$(arg paused)"/>
+    <arg name="use_sim_time" value="true"/>
+    <arg name="gui" value="$(arg gui)"/>
+    <arg name="headless" value="false"/>
+    <arg name="debug" value="false"/>
+  </include>
+
+</launch>

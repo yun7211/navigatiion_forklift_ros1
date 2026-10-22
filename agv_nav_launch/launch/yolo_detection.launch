@@ -1,0 +1,25 @@
+<?xml version="1.0"?>
+<launch>
+
+  <!-- YOLO 托盘检测后端（配合 D435 的 RGB + 点云）。 -->
+  <arg name="robot_id" default="1"/>
+  <arg name="tf_prefix" value="robot$(arg robot_id)"/>
+  <!-- ONNX 模型路径（必需，需用户提供 YOLO 导出的 .onnx） -->
+  <arg name="model_path" default=""/>
+  <arg name="global_frame_id" default="map"/>
+
+  <group ns="$(arg tf_prefix)">
+    <node pkg="agv_nav_pallet_detection_yolo" type="yolo_pallet_detector_node"
+          name="yolo_pallet_detector_node" output="screen">
+      <param name="model_path" value="$(arg model_path)"/>
+      <param name="global_frame_id" value="$(arg global_frame_id)"/>
+      <param name="pallet_model_path"
+             value="$(find agv_nav_pallet_detection_sdf)/data/full_pallet.ply"/>
+      <!-- D435 话题带 sensors/realsense_d435 前缀，remap 到 YOLO 节点的订阅 -->
+      <remap from="color/image_raw" to="sensors/realsense_d435/color/image_raw"/>
+      <remap from="color/camera_info" to="sensors/realsense_d435/color/camera_info"/>
+      <remap from="depth/color/points" to="sensors/realsense_d435/depth/color/points"/>
+    </node>
+  </group>
+
+</launch>

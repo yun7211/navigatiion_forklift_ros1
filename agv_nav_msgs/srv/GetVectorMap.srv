@@ -1,0 +1,3 @@
+#get the current list of obstacles for the AC motion planner
+---
+agv_nav_msgs/VectorMap vector_map

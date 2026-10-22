@@ -1,0 +1,4 @@
+
+
+roslaunch agv_nav_path_smoother path_smoother_spatial_test.launch
+rosrun agv_nav_path_smoother path_smoother_spatial_test _move_constraint:=true

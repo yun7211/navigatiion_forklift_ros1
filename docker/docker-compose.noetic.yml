@@ -1,0 +1,41 @@
+services:
+  navigation_agv:
+    build:
+      context: ..
+      dockerfile: docker/Dockerfile.noetic
+    image: navigation_agv:noetic
+    container_name: navigation_agv_noetic
+    network_mode: host
+    environment:
+      - DISPLAY=${DISPLAY}
+      - QT_X11_NO_MITSHM=1
+      - ROS_MASTER_URI=http://localhost:11311
+      - ROS_HOSTNAME=localhost
+    volumes:
+      - /tmp/.X11-unix:/tmp/.X11-unix:rw
+      - ../:/catkin_ws/src/navigation_agv-release-master:rw
+    working_dir: /catkin_ws
+    command: bash -lc "source /opt/ros/noetic/setup.bash && catkin_make -DCMAKE_BUILD_TYPE=Release && source /catkin_ws/devel/setup.bash && roslaunch agv_nav_launch single_truck.launch"
+    stdin_open: true
+    tty: true
+
+  navigation_agv_shell:
+    image: navigation_agv:noetic
+    profiles:
+      - shell
+    build:
+      context: ..
+      dockerfile: docker/Dockerfile.noetic
+    network_mode: host
+    environment:
+      - DISPLAY=${DISPLAY}
+      - QT_X11_NO_MITSHM=1
+      - ROS_MASTER_URI=http://localhost:11311
+      - ROS_HOSTNAME=localhost
+    volumes:
+      - /tmp/.X11-unix:/tmp/.X11-unix:rw
+      - ../:/catkin_ws/src/navigation_agv-release-master:rw
+    working_dir: /catkin_ws
+    command: bash
+    stdin_open: true
+    tty: true

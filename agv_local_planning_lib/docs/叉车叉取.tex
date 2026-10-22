@@ -1,0 +1,465 @@
+% !TeX program = xelatex
+% !TeX encoding = UTF-8
+% 编译：xelatex -interaction=nonstopmode -halt-on-error 本文件.tex（运行两至三遍）
+\documentclass[UTF8,a4paper,zihao=-4,fontset=windows]{ctexart}
+\usepackage[margin=2.4cm]{geometry}
+\usepackage{amsmath}
+\usepackage{newtxmath}
+\usepackage{mathspec}
+% 中文正文为宋体、小四；西文及公式字母、数字采用 Times New Roman。
+% newtxmath 补充 Times New Roman 不包含的专用数学符号。
+\setCJKmainfont{SimSun}[BoldFont=SimHei,ItalicFont=KaiTi]
+\setmainfont{Times New Roman}
+\setmathsfont(Digits,Latin,Greek){Times New Roman}
+\setmathrm{Times New Roman}
+\usepackage{bm,booktabs,longtable,array}
+\usepackage{xcolor,tikz,xurl}
+\usetikzlibrary{arrows.meta,positioning}
+\usepackage[hidelinks]{hyperref}
+\hypersetup{pdftitle={叉车叉取任务的轨迹规划与跟踪控制},pdfauthor={}}
+\setlength{\emergencystretch}{2em}
+\setlength{\parskip}{0.25em}
+\renewcommand{\arraystretch}{1.25}
+\numberwithin{equation}{section}
+\newcommand{\R}{\mathbb{R}}
+\newcommand{\clip}{\operatorname{clip}}
+\newcommand{\code}[1]{{\small\nolinkurl{#1}}}
+\title{叉车叉取任务的轨迹规划与跟踪控制}
+\author{}
+\date{}
+
+\begin{document}
+\maketitle
+
+\section{相关工作}
+托盘叉取是叉车自动化中的高精度任务：货叉必须沿托盘叉孔轴线直线插入，横向偏差与航向偏差过大会导致插孔失败甚至损坏托盘。与一般的点对点轨迹跟踪不同，叉取的目标不是一个孤立的位置，而是一个带方向的位姿，且末段必须是沿轴线的直线，因此需要在轨迹规划与跟踪控制两方面做专门设计。
+
+在轨迹规划方面，多项式插值（Hermite 插值）被广泛用于构造满足端点位置、速度与加速度边界的光滑轨迹：五次多项式可同时施加两端的位置、速度与加速度六个边界条件，三次多项式可施加两端的位置与速度四个边界条件。将两者拼接即可形成“过渡曲线 + 末段直线”的两段式参考轨迹。在跟踪控制方面，模型预测控制（MPC）通过在每个控制周期求解带状态递推与输入约束的在线优化问题，实现对参考轨迹的跟踪，并能显式处理速度、转角等执行器约束。叉车采用后轮转向，其运动学与常见的前轮转向车辆在转向角符号上相反，需要在建模与转角映射中统一处理。此外，规划层还保留可替换的 Hybrid A* 搜索器：其在位置—航向状态空间中扩展离散转角、前进与倒退运动原语，并在接近目标时尝试 Reeds--Shepp 解析连接，作为多项式方案之外的备选。
+
+在上述基础上，本章针对叉取任务提出两段式多项式规划与后轮转向 MPC 相结合的方法，并补充对准误差监控与倒退恢复；具体方法在第~\ref{sec:method} 节给出。
+
+\section{方法}\label{sec:method}
+\subsection{系统建模}
+\subsubsection{叉取任务几何与主要记号}
+叉取作业的目标是一个带方向的位姿
+\begin{equation}
+ P_g=(x_g,y_g,\psi_g),
+\end{equation}
+其中 $\psi_g$ 为目标轴线方向，即货叉插入时应与叉孔轴线重合的方向。车辆需要从全局路径上的任意位姿出发，先行驶到目标位姿前方并完成姿态调整，再沿目标轴线直线进入孔口。因此规划问题在几何上拆成\textbf{过渡段}与\textbf{末段}两部分：过渡段解决从当前位姿到目标前方某点的连接，末段解决沿轴线的精确对准与直线运动。
+
+为便于阅读，后续公式使用的符号约定如下：$\bm p=[x,y]^\mathsf{T}$ 为平面位置，$\psi$ 为航向，$\bm z=[x,y,\psi]^\mathsf{T}$ 为状态量；$\bm u=[v,\delta]^\mathsf{T}$ 为控制量，其中 $v$ 为有符号纵向速度、$\delta$ 为后轮等效转向角；$L$ 为轴距，$\kappa$ 为曲率，$s$ 为弧长，$T$ 为多项式时长，$\mathcal{T}$ 为轨迹点序列；$Q$、$R$、$S$ 为 MPC 权重矩阵，$N$ 为预测步数，$\Delta t$ 为离散步长。
+
+\subsubsection{后轮转向运动学模型}
+运动学模型取\textbf{前轴中点} $A$ 为参考点。设当前位姿为 $(\bm p_c,\psi_c)$、目标位姿为 $(\bm p_g,\psi_g)$，定义旋转矩阵与角度归一化算子
+\begin{equation}
+ R(\psi)=\begin{bmatrix}\cos\psi&-\sin\psi\\\sin\psi&\cos\psi\end{bmatrix},\qquad
+ \theta_{\mathrm{n}}=\operatorname{atan2}(\sin\theta,\cos\theta),
+\end{equation}
+其中 $\theta_{\mathrm{n}}$ 是与 $\theta$ 等价、位于 $[-\pi,\pi]$ 内的角度，本章统一用该三角函数形式表示角度归一化。当目标以车体坐标系给出时，按
+\begin{equation}
+ \begin{aligned}
+ \bm p_g&=\bm p_c+R(\psi_c)\bm p_g^{\mathrm{local}},\\
+ \psi_g&=\operatorname{atan2}\left(
+ \sin(\psi_c+\psi_g^{\mathrm{local}}),\cos(\psi_c+\psi_g^{\mathrm{local}})\right)
+ \end{aligned}
+ \label{eq:targettransform}
+\end{equation}
+转换为全局目标。多项式规划器内部按式~\eqref{eq:targettransform} 的逆变换，以每段起点 $(\bm p_s,\psi_s)$ 建立局部坐标系，规划完成后由输出坐标系参数决定输出全局坐标或该段局部坐标。
+
+叉取任务中，场景给出的目标是托盘入口中点，而运动学参考点是前轴中点，两者相差一个车体系偏移。设前轴到叉尖的偏移为 $\bm r_f$，则叉尖位置与对应的规划目标为
+\begin{equation}
+ \bm p_{\mathrm{tip}}=\bm p_A+R(\psi)\bm r_f,\qquad
+ \bm p_{A,g}=\bm p_{\mathrm{hole}}-R(\psi_g)\bm r_f.
+ \label{eq:forkoffset}
+\end{equation}
+式~\eqref{eq:forkoffset} 给出前轴参考点与叉尖目标之间的几何换算，之后再按式~\eqref{eq:targettransform} 统一坐标系。
+
+叉车采用后轮转向，其运动学为
+\begin{equation}
+ \dot x=v\cos\psi,\qquad
+ \dot y=v\sin\psi,\qquad
+ \dot\psi=-\frac{v}{L}\tan\delta.
+ \label{eq:kinematic}
+\end{equation}
+航向变化率带负号：前进时正的等效后轮转角使车辆航向顺时针变化。MPC 采用前向欧拉法离散：
+\begin{equation}
+ \bm z_{k+1}=f_d(\bm z_k,\bm u_k)=
+ \begin{bmatrix}
+ x_k+\Delta t\,v_k\cos\psi_k\\
+ y_k+\Delta t\,v_k\sin\psi_k\\
+ \psi_k-\Delta t\,v_k\tan\delta_k/L
+ \end{bmatrix}.
+ \label{eq:discrete}
+\end{equation}
+与之对应的有符号车体曲率为
+\begin{equation}
+ \kappa=\frac{\dot\psi}{v}=-\frac{\tan\delta}{L},\qquad
+ \delta^{\mathrm{ref}}=-\arctan(L\kappa^{\mathrm{ref}}).
+ \label{eq:steeringref}
+\end{equation}
+式~\eqref{eq:steeringref} 是规划层与控制层之间的转角映射依据：规划层给出曲率参考，控制层按该式换算后轮转角。多项式前进轨迹的切向航向与车体航向一致；倒退轨迹保持车体航向不变、速度为负，曲率为零。
+
+\subsubsection{轨迹表示与档位约定}
+局部规划器输出按空间位置组织、携带运动学属性的轨迹点序列
+\begin{equation}
+ \mathcal{T}=\{\xi_i\}_{i=0}^{M-1},\qquad
+ \xi_i=(x_i,y_i,\psi_i,v_i,\kappa_i,a_i,g_i),
+\end{equation}
+即每个点同时携带位置、航向、速度、曲率、加速度和档位。多项式内部按时间采样，但输出重采样点不携带逐点时间戳。档位 $g\in\{0,1,2,3\}$ 分别对应 P、R、N、D，其中只有 R 与 D 是有效行驶档位。默认前进轨迹速度非负，状态机生成的倒退轨迹速度为负，控制器也通过 R 档识别倒车方向。该序列是控制器的主要参考输入；控制节点同时读取里程计与任务状态，不访问多项式或中间点等规划内部信息。
+
+\subsubsection{任务状态机与系统框架}
+应用层核心为 \code{ForkLiftLocalPlannerBase}，默认调用 \code{QuinticPolynomialPlanner} 与 \code{CubicPolynomialPlanner} 完成两段规划，控制层使用 \code{MpcCbfTracking}（类名保留以兼容现有工程，其不含障碍约束）。图~\ref{fig:architecture} 给出各模块的数据流向。
+
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}[
+ block/.style={draw,rounded corners,align=center,text width=10.4cm,minimum height=1cm},
+ link/.style={-{Latex[length=2mm]},thick},node distance=0.75cm]
+ \node[block] (input) {场景 / 感知 / 定位\\全局路径、对准目标、里程计};
+ \node[block,below=of input] (plan) {局部规划与任务状态机\\两段规划、误差监控、重规划与倒退恢复};
+ \node[block,below=of plan] (control) {轨迹跟踪控制\\MPC\\轨迹跟踪优化、速度与转角约束};
+ \node[block,below=of control] (vehicle) {车辆底盘 / 后轮转向运动学仿真\\执行速度与转角，反馈位姿与档位};
+ \draw[link] (input)--(plan);
+ \draw[link] (plan)--node[right]{\small 局部轨迹与状态}(control);
+ \draw[link] (control)--node[right]{\small $v,\delta$}(vehicle);
+ \draw[link] (vehicle.west)--++(-0.65,0)|-node[pos=0.25,left]{\small 位姿反馈}(input.west);
+\end{tikzpicture}
+\caption{叉取相关的规划与控制闭环。叉取规划层输出局部轨迹；MPC 控制层根据参考轨迹与车辆位姿生成车速与后轮转角指令。}
+\label{fig:architecture}
+\end{figure}
+
+系统按两种模式运行：全局轨迹的 \code{plan_state} 为 1 时进入叉取对准任务模式，其余情况为普通全局轨迹跟踪模式，后者在算法层直接透传全局轨迹。
+
+任务模式从确认状态起步，主流程为
+\begin{equation}
+ \mathrm{CONFIRM}\to\mathrm{APPROACH}\to\mathrm{ALIGN}
+ \to\mathrm{INSERT}\to\mathrm{CHECK}\to\mathrm{DONE},
+\end{equation}
+另外设置三个旁支状态 RETREAT、STOP、FAIL。表~\ref{tab:fsm} 列出各状态的职责与转换条件；DONE 与 FAIL 保持到任务模式退出，不因收到新目标而自动重启。
+
+\begin{longtable}{p{2.3cm}p{11.8cm}}
+\caption{任务状态机的职责与转换条件}\label{tab:fsm}\\
+\toprule 状态 & 职责与转换条件\\\midrule
+\endfirsthead
+\toprule 状态 & 职责与转换条件\\\midrule
+\endhead
+\code{CONFIRM} & 等待对准目标时间戳非零，随后进入接近规划。\\
+\code{APPROACH} & 计算中间点、规划并拼接两段轨迹；规划成功进入对准，失败进入 STOP。\\
+\code{ALIGN} & 跟踪拼接轨迹并监控横向与航向误差；误差达标且最近点接近整条轨迹终点时进入插入状态，超差则触发重规划或倒退。\\
+\code{INSERT} & 沿轴线继续前进，行驶位移达到阈值或距轨迹末点不超过 $0.05\,\mathrm{m}$ 时进入 CHECK。\\
+\code{CHECK} & 实测车速低于阈值并保持一段时间后转入 DONE，超时转 FAIL。\\
+\code{DONE} & 状态机终态，等待任务模式退出。\\
+\code{RETREAT} & 沿车体轴向执行直线倒退，到倒退目标后重新进入接近规划。\\
+\code{STOP} & 规划失败后进入该状态，下一周期转 FAIL。\\
+\code{FAIL} & 对准失败终态，并上报对准失败标志。\\
+\bottomrule
+\end{longtable}
+
+对准阶段以最近点索引判断是否接近轨迹终点。设轨迹点数为 $M$、最近点索引为 $i^*$、终点邻域点数为 $n_e$，则“接近轨迹终点”的条件为
+\begin{equation}
+ i^*\ge M-n_e,
+ \label{eq:nearend}
+\end{equation}
+本章取 $n_e=5$。该判据只比较索引，不包含实际剩余距离或车速。\code{updateTrajectoryState()} 依据同一索引条件置位感知、抬臂与到达标志，这三个标志表达的是规划状态。
+
+\subsection{两段式轨迹规划}
+叉取过程在轨迹层面分为过渡段与末段：过渡段采用五次多项式以施加起终点的位置、速度与加速度边界；末段采用三次多项式施加位置与速度边界，在几何与边界方向一致时构成直线参考。两段分别规划后按
+\begin{equation}
+ \mathcal{T}_1=\operatorname{Quintic}(P_c,P_m),\qquad
+ \mathcal{T}_2=\operatorname{Cubic}(P_m,P_g),\qquad
+ \mathcal{T}=\mathcal{T}_1\oplus\mathcal{T}_2
+\end{equation}
+拼接，任一段失败则整体返回失败。
+
+\subsubsection{中间点与末段轴线}
+设延伸距离为 $\ell_m$，在目标位姿前方沿其轴线取两个候选中间点
+\begin{equation}
+ \bm p_m^{\pm}=\bm p_g\pm\ell_m
+ \begin{bmatrix}\cos\psi_g\\\sin\psi_g\end{bmatrix},\qquad
+ \psi_m^{\pm}=\psi_g.
+\end{equation}
+两个候选分别对应从目标轴向的正向与反向接近。选择依据是中间点到目标的连线方向与中间点航向的一致性：
+\begin{equation}
+ \begin{aligned}
+ \psi_{\mathrm{des}}&=\operatorname{atan2}(y_g-y_m,x_g-x_m),\\
+ e_m&=\left|\operatorname{atan2}\left(
+ \sin(\psi_{\mathrm{des}}-\psi_m),\cos(\psi_{\mathrm{des}}-\psi_m)\right)\right|.
+ \end{aligned}
+\end{equation}
+设计上优先选择 $e_m<0.1\,\mathrm{rad}$ 的候选，若两者都不满足则取 $e_m$ 较小者。若末段两端均位于目标轴线上、端点航向一致且边界速度有效，则局部横向位置与速度均为零，横向三次多项式恒为零，末段形成直线参考。
+
+\subsubsection{五次多项式接近段}
+对任一坐标 $q\in\{x,y\}$ 取
+\begin{equation}
+ q(t)=c_0+c_1t+c_2t^2+c_3t^3+c_4t^4+c_5t^5,\qquad 0\le t\le T,
+\end{equation}
+共六个系数，恰好由起终点的位置、速度与加速度六个边界条件确定：
+\begin{equation}
+ \begin{aligned}
+ q(0)&=q_s,&\dot q(0)&=\dot q_s,&\ddot q(0)&=\ddot q_s,\\
+ q(T)&=q_e,&\dot q(T)&=\dot q_e,&\ddot q(T)&=\ddot q_e.
+ \end{aligned}
+\end{equation}
+前三项直接由起点条件给出 $c_0=q_s$、$c_1=\dot q_s$、$c_2=\ddot q_s/2$，后三项由线性方程组确定：
+\begin{equation}
+ \begin{bmatrix}
+ T^3&T^4&T^5\\3T^2&4T^3&5T^4\\6T&12T^2&20T^3
+ \end{bmatrix}
+ \begin{bmatrix}c_3\\c_4\\c_5\end{bmatrix}
+ =\begin{bmatrix}
+ q_e-c_0-c_1T-c_2T^2\\
+ \dot q_e-c_1-2c_2T\\
+ \ddot q_e-2c_2
+ \end{bmatrix}.
+ \label{eq:quinticcoeff}
+\end{equation}
+实现中使用 Eigen 的列主元 QR 分解求解式~\eqref{eq:quinticcoeff}。速度与加速度按端点航向分解到两个坐标轴：
+\begin{equation}
+ [\dot x_s,\dot y_s]^\mathsf{T}
+ =v_s[\cos\psi_s,\sin\psi_s]^\mathsf{T},\qquad
+ [\ddot x_s,\ddot y_s]^\mathsf{T}
+ =a_s[\cos\psi_s,\sin\psi_s]^\mathsf{T}.
+\end{equation}
+解析边界取终端速度等于配置速度 $v_d$、终端加速度为零；后续重采样会改写速度。
+
+\subsubsection{三次多项式末段}
+末段只约束两端的位置与速度：
+\begin{equation}
+ q(t)=b_0+b_1t+b_2t^2+b_3t^3,\qquad
+ q(0)=q_s,\ \dot q(0)=\dot q_s,\ q(T)=q_e,\ \dot q(T)=\dot q_e,
+\end{equation}
+其系数有闭式解
+\begin{equation}
+ \begin{aligned}
+ b_0&=q_s,\qquad b_1=\dot q_s,\\
+ b_2&=\frac{3(q_e-q_s)}{T^2}-\frac{2\dot q_s+\dot q_e}{T},\\
+ b_3&=\frac{\dot q_s+\dot q_e}{T^2}-\frac{2(q_e-q_s)}{T^3},
+ \end{aligned}
+\end{equation}
+末段终端速度可取目标点速度或巡航速度 $v_d$。
+
+\subsubsection{候选时长与可行性筛选}
+两段规划器均从短到长枚举时长
+\begin{equation}
+ T\in\{T_{\min},2T_{\min},\ldots\}\cap[T_{\min},T_{\max}],
+\end{equation}
+对每个候选以步长 $\Delta t_p$ 采样，并按下式逐点计算运动学量：
+\begin{equation}
+ \begin{aligned}
+ v(t)&=\sqrt{\dot x^2+\dot y^2},&
+ \psi(t)&=\operatorname{atan2}(\dot y,\dot x),\\
+ A(t)&=\sqrt{\ddot x^2+\ddot y^2},&
+ J(t)&=\sqrt{\dddot x^2+\dddot y^2},\\
+ \kappa(t)&=\frac{\dot x\ddot y-\dot y\ddot x}
+ {(\dot x^2+\dot y^2)^{3/2}}.&&
+ \end{aligned}
+ \label{eq:pathderivatives}
+\end{equation}
+其中 $v$ 为切向速度、$\psi$ 为轨迹切线方向、$A$ 与 $J$ 为合加速度与合加加速度幅值、$\kappa$ 为路径曲率；式~\eqref{eq:pathderivatives} 的第 $i$ 个分量对应轨迹点的 $v_i$、$\psi_i$、$a_i$ 与 $\kappa_i$。当 $v\le10^{-6}$ 时曲率置零以避免除零。加速度与加加速度的约束按幅值判定：
+\begin{equation}
+ \max_{t\in\mathcal{S}_T} A(t)\le a_{\max},\qquad
+ \max_{t\in\mathcal{S}_T} J(t)\le j_{\max},
+\end{equation}
+其中 $\mathcal{S}_T$ 为离散采样时刻集合。规划器选择第一个满足全部约束的候选时长，即以最早可行解执行，避免长时间规划。
+
+\subsection{轨迹后处理与速度规划}
+\subsubsection{弧长重采样}
+多项式按时间采样得到的点在空间上分布不均——速度快处点稀疏、速度慢处点密集，而控制层需要的是空间均匀的参考。因此先按
+\begin{equation}
+ s_0=0,\qquad
+ s_i=s_{i-1}+\sqrt{(x_i-x_{i-1})^2+(y_i-y_{i-1})^2}
+\end{equation}
+计算累计弧长，再以间距 $\Delta s$ 重采样。若弧长 $s\in[s_i,s_{i+1}]$，取
+\begin{equation}
+ \lambda=\frac{s-s_i}{s_{i+1}-s_i},\qquad
+ q(s)=(1-\lambda)q_i+\lambda q_{i+1},
+\end{equation}
+位置、速度、加速度与曲率均按此线性插值。五次规划器按归一化角度差插值航向，三次规划器主要采用相邻采样点的几何切向；补入每段的最后采样点时，将该点速度设为零。
+
+\subsubsection{速度衰减}
+两种规划器对内部重采样点额外施加随弧长减小的衰减系数：
+\begin{equation}
+ v_{\mathrm{out}}(s)=v_{\mathrm{interp}}(s)\left(1-\frac{s}{S}\right),\qquad 0<s<S,
+\end{equation}
+其中 $S$ 为单段轨迹的总弧长。首点保留原始速度，补入的末点速度置零。两段分别处理可能在拼接处形成零速点；MPC 控制器另按剩余弧长执行独立的末端减速，见式~\eqref{eq:mpcspeed}。
+
+\subsection{对准误差监控与恢复}
+\subsubsection{最近点匹配与误差定义}
+任务层按几何距离选择轨迹上的最近点：
+\begin{equation}
+ i^*=\arg\min_i\|\bm p_c-\bm p_i\|_2 .
+\end{equation}
+令 $\Delta x=x_c-x_{i^*}$、$\Delta y=y_c-y_{i^*}$，横向误差与航向误差定义为
+\begin{equation}
+ \begin{aligned}
+ e_y&=-\sin\psi_{i^*}\Delta x+\cos\psi_{i^*}\Delta y,\\
+ e_\psi&=\operatorname{atan2}\left(
+ \sin(\psi_c-\psi_{i^*}),\cos(\psi_c-\psi_{i^*})\right),
+ \end{aligned}
+\end{equation}
+其中 $e_y$ 为车辆相对参考点在参考航向法向上的偏差，$e_\psi$ 为归一化的航向偏差。在轨判据为
+\begin{equation}
+ |e_y|<\varepsilon_y,\qquad |e_\psi|<\varepsilon_\psi,
+\end{equation}
+本章取 $\varepsilon_y=0.3\,\mathrm{m}$、$\varepsilon_\psi=0.1745\,\mathrm{rad}$（约 $10^\circ$）。$e_y$ 与 $e_\psi$ 同时构成对准进度判据：两者均在阈值内且满足式~\eqref{eq:nearend} 时，任务进入插入阶段。
+
+\subsubsection{重规划与倒退恢复}
+由于叉车是后轮转向车辆，在贴近托盘时横向调整能力有限，仅靠跟踪难以消除较大的初始偏差，因此采用“重规划—倒退重试”的两级恢复。设连续超差计数为 $c$、倒退重试次数为 $r$：在轨时 $c$ 清零，超差时 $c\leftarrow c+1$；当 $c<c_{\max}$ 时基于当前位姿重新规划，当 $c\ge c_{\max}$ 且 $r<r_{\max}$ 时执行倒退，重试次数超限则判定失败。本章取 $c_{\max}=3$、$r_{\max}=3$。
+
+倒退目标取车体正后方：
+\begin{equation}
+ \bm p_{\mathrm{ret}}=\bm p_c-d_r
+ \begin{bmatrix}\cos\psi_c\\\sin\psi_c\end{bmatrix},\qquad
+ \psi_{\mathrm{ret}}=\psi_c .
+\end{equation}
+倒退轨迹为沿该方向的直线，按固定间距离散为
+\begin{equation}
+ \bm p_i=\bm p_c+\frac{i}{n}(\bm p_{\mathrm{ret}}-\bm p_c),\quad
+ \psi_i=\psi_c,\quad v_i=-v_r,\quad \kappa_i=0,\quad g_i=1,
+\end{equation}
+即航向保持不变、速度为负、曲率为零、档位置为 R。当 $\|\bm p_c-\bm p_{\mathrm{ret}}\|_2\le0.1\,\mathrm{m}$ 时判定到达倒退目标，重新进入接近规划。倒退的作用是拉开与托盘的距离，为下一轮接近提供更大的横向调整空间。
+
+\subsection{基于 MPC 的轨迹跟踪控制}
+控制层采用非线性模型预测控制，在预测时域内优化位置、航向与控制量，在运动学等式和输入硬约束下跟踪规划层给出的参考序列。
+
+\subsubsection{参考轨迹投影与滚动参考}
+规划层输出的轨迹点在空间上可能较稀疏，直接按点索引匹配参考会导致跟踪进度跳变，因此控制层先把车辆位置投影到参考折线上。对第 $i$ 段定义 $\bm d_i=\bm p_{i+1}-\bm p_i$，计算
+\begin{equation}
+ \lambda_i=\clip\left(
+ \frac{(\bm p_c-\bm p_i)^\mathsf{T}\bm d_i}
+ {\max(\|\bm d_i\|_2^2,10^{-12})},0,1\right),\qquad
+ \bm p_i^{\mathrm{proj}}=\bm p_i+\lambda_i\bm d_i,
+\end{equation}
+取投影距离最小的线段，得到起始参考弧长
+\begin{equation}
+ s^{(0)}=s_i+\lambda_i(s_{i+1}-s_i).
+\end{equation}
+参考航向先做连续展开以避免 $2\pi$ 跳变：
+\begin{equation}
+ \widetilde\psi_i=\widetilde\psi_{i-1}
+ +\operatorname{atan2}\left(\sin(\psi_i-\psi_{i-1}),\cos(\psi_i-\psi_{i-1})\right),
+\end{equation}
+再整体平移整数倍 $2\pi$ 使其接近当前车体航向。
+
+控制方向由档位决定：档位为 R 或点速度为负时取 $\sigma=-1$，否则取 $\sigma=1$。参考只推进到首个方向或有效档位变化之前的点 $s_{\mathrm{end}}$，并按下式构造每个预测步的速度参考：
+\begin{equation}
+ d_k=\max(s_{\mathrm{end}}-s^{(k)},0),\qquad
+ \bar v_k=\min(|v_{\mathrm{path}}(s^{(k)})|,v_{\max})
+ \min\left(1,\frac{d_k}{d_{\mathrm{stop}}}\right),
+ \label{eq:mpcspeed}
+\end{equation}
+其中 $d_k$ 为剩余弧长。当 $d_k\le\varepsilon_g$ 或档位无效时令 $\bar v_k=0$，即到达终点或进入换挡边界前停车。本章取 $d_{\mathrm{stop}}=0.3\,\mathrm{m}$、$\varepsilon_g=0.03\,\mathrm{m}$。参考控制量与参考进度为
+\begin{equation}
+ \bm u_k^{\mathrm{ref}}=
+ \begin{bmatrix}\sigma\bar v_k\\-\arctan(L\kappa(s^{(k)}))\end{bmatrix},\qquad
+ s^{(k+1)}=\min(s^{(k)}+\bar v_k\Delta t,s_{\mathrm{end}}),
+\end{equation}
+相应的有符号速度上下界为
+\begin{equation}
+ [v_k^{\min},v_k^{\max}]=
+ \begin{cases}[0,\bar v_k],&\sigma=1,\\[2pt] [-\bar v_k,0],&\sigma=-1.\end{cases}
+ \label{eq:signedspeedbounds}
+\end{equation}
+式~\eqref{eq:signedspeedbounds} 使前进与倒退共用同一套优化形式，仅通过速度区间切换符号。
+
+\subsubsection{优化目标}
+每个控制周期以测量状态 $\bm z_{\mathrm{meas}}$ 为初值，同时优化 $N+1$ 个状态与 $N$ 个控制量。定义状态偏差与控制增量
+\begin{equation}
+ \bm e_k=\begin{bmatrix}
+ x_k-x_k^{\mathrm{ref}}\\y_k-y_k^{\mathrm{ref}}\\
+ \operatorname{atan2}\left(
+ \sin(\psi_k-\psi_k^{\mathrm{ref}}),\cos(\psi_k-\psi_k^{\mathrm{ref}})\right)
+ \end{bmatrix},\qquad
+ \Delta\bm u_k=\bm u_k-\bm u_{k-1},
+\end{equation}
+优化目标由跟踪误差、控制量偏离参考量、控制增量三部分构成：
+\begin{equation}
+ \begin{aligned}
+ \min_{\bm z_{0:N},\bm u_{0:N-1}}\quad
+ J={}&\sum_{k=0}^{N}\bm e_k^\mathsf{T}Q\bm e_k\\
+ &+\sum_{k=0}^{N-1}\left[
+ (\bm u_k-\bm u_k^{\mathrm{ref}})^\mathsf{T}R
+ (\bm u_k-\bm u_k^{\mathrm{ref}})
+ +\Delta\bm u_k^\mathsf{T}S\Delta\bm u_k\right],
+ \end{aligned}
+ \label{eq:mpccost}
+\end{equation}
+权重取
+\begin{equation}
+ Q=\operatorname{diag}(50,50,8),\qquad
+ R=\operatorname{diag}(5,0.2),\qquad
+ S=\operatorname{diag}(0.5,1).
+\end{equation}
+$Q$ 中位置权重高于航向权重，体现叉取对横向对准的要求；$R$ 使控制量贴近参考速度与参考转角；$S$ 抑制相邻周期的指令跳变。$\bm u_{-1}$ 取上一周期接受的指令，停车复位时设为零。
+
+\subsubsection{约束条件}
+动力学与输入约束为
+\begin{equation}
+ \begin{aligned}
+ \bm z_0&=\bm z_{\mathrm{meas}},\qquad
+ \bm z_{k+1}=f_d(\bm z_k,\bm u_k),\\
+ -v_{\max}&\le v_k\le v_{\max},\qquad
+ v_k^{\min}\le v_k\le v_k^{\max},\\
+ -\delta_{\max}&\le\delta_k\le\delta_{\max},\qquad k=0,\ldots,N-1,
+ \end{aligned}
+\end{equation}
+其中式~\eqref{eq:discrete} 的离散运动学用于状态递推，$v_k^{\min}$、$v_k^{\max}$ 由式~\eqref{eq:signedspeedbounds} 给出。本章取 $N=20$、$\Delta t=0.1\,\mathrm{s}$，即预测时域为 $2.0\,\mathrm{s}$；$v_{\max}=0.4\,\mathrm{m/s}$、$\delta_{\max}=\pi/4$。
+
+\subsubsection{求解与输出检查}
+优化问题使用 CasADi C++ 建模，由 IPOPT 求解；每次只执行优化结果的首个控制量，下一周期重新求解，并将上一周期的解序列向前移一拍作为热启动，以缩短求解时间。输出前检查求解状态、解的有限性与运动学及输入约束残差，再按当前参考速度区间与转角限值限制首个输出。
+
+控制节点在缺少里程计或轨迹、输入过期、坐标系不一致、对准失败、姿态无效、轨迹非法、求解失败或结果检查不通过时输出零速度和零转角，并清除热启动历史。求解器配置 CPU 时间限制，返回后另检查总墙钟耗时，超出控制周期则停车。到达轨迹终点或参考速度为零时同样停车。算法入口为 \code{MpcCbfTracking::solve(state, points)}，只接收车辆状态与参考轨迹。
+
+\subsubsection{偏差反馈与线性化误差模型}
+控制器通过滚动优化形成闭环：每个控制周期以实测位姿 $\bm z_{\mathrm{meas}}$ 重新求解式~\eqref{eq:mpccost}，只执行首步控制量，实际施加的指令是测量状态的函数
+\begin{equation}
+ \bm u_0^*=\pi(\bm z_{\mathrm{meas}}),
+\end{equation}
+横向与航向偏差经 $\bm e_k$ 进入代价，再由权重 $Q$、$R$、$S$ 与预测时域决定修正幅度，因此 MPC 是一条隐式反馈律，没有独立的比例、积分或微分增益。为给出偏差到控制量的显式关系，在参考轨迹附近对运动学模型线性化。
+
+将连续运动学式~\eqref{eq:kinematic} 写作 $\dot{\bm z}=\bm f(\bm z,\bm u)$，其中
+\begin{equation}
+ \bm f(\bm z,\bm u)=
+ \begin{bmatrix}
+ v\cos\psi\\[1pt] v\sin\psi\\[1pt] -\frac{v}{L}\tan\delta
+ \end{bmatrix}.
+\end{equation}
+设参考轨迹 $(\bm z^r,\bm u^r)$ 满足 $\dot{\bm z}^r=\bm f(\bm z^r,\bm u^r)$。当实际状态接近参考状态时，在参考点处做一阶展开：
+\begin{equation}
+ \bm f(\bm z,\bm u)\approx
+ \bm f(\bm z^r,\bm u^r)
+ +\nabla_z\bm f(\bm z^r,\bm u^r)\,(\bm z-\bm z^r)
+ +\nabla_u\bm f(\bm z^r,\bm u^r)\,(\bm u-\bm u^r),
+\end{equation}
+其中雅可比矩阵为
+\begin{equation}
+ \nabla_z\bm f=
+ \begin{bmatrix}0&0&-v\sin\psi\\0&0&v\cos\psi\\0&0&0\end{bmatrix},\qquad
+ \nabla_u\bm f=
+ \begin{bmatrix}\cos\psi&0\\\sin\psi&0\\-\frac{\tan\delta}{L}&-\frac{v}{L\cos^2\delta}\end{bmatrix},
+\end{equation}
+且 $\nabla_z\bm f$、$\nabla_u\bm f$ 均取参考点 $(\bm z^r,\bm u^r)$ 处的值。定义误差状态与控制偏差
+\begin{equation}
+ \bm e=\bm z-\bm z^r,\qquad
+ \tilde{\bm u}=\bm u-\bm u^r,
+\end{equation}
+则误差动态满足
+\begin{equation}
+ \dot{\bm e}=\nabla_z\bm f(\bm z^r,\bm u^r)\,\bm e
+ +\nabla_u\bm f(\bm z^r,\bm u^r)\,\tilde{\bm u}.
+\end{equation}
+以步长 $\Delta t$ 用前向欧拉法离散，得到线性时变系统
+\begin{equation}
+ \bm e_{k+1}=\bm A_k\bm e_k+\bm B_k\tilde{\bm u}_k,\qquad k=0,\ldots,N-1,
+ \label{eq:ltv}
+\end{equation}
+其中
+\begin{equation}
+ \bm A_k=\bm I+\Delta t\,\nabla_z\bm f(\bm z_k^r,\bm u_k^r),\qquad
+ \bm B_k=\Delta t\,\nabla_u\bm f(\bm z_k^r,\bm u_k^r).
+\end{equation}
+式~\eqref{eq:ltv} 即参考轨迹附近的局部误差模型：$\bm A_k$ 通过 $-v^r\sin\psi^r$ 与 $v^r\cos\psi^r$ 两项把航向偏差耦合到位置方向，$\bm B_k$ 的第一列把速度偏差沿车体航向注入位置、第二列把转角偏差注入航向变化率；由于 $\bm A_k$、$\bm B_k$ 都随 $v^r$ 线性变号，前进与倒退共用同一形式，倒车时相应耦合项随 $v^r$ 改变符号。
+
+在式~\eqref{eq:ltv} 上按式~\eqref{eq:mpccost} 的结构取二次代价并求解，即得到线性化的 MPC；本文实现直接对非线性模型用 IPOPT 求解，等价于在每个迭代点反复应用上述线性化。故 MPC 首步控制量在参考点附近对应式~\eqref{eq:ltv} 的一类状态反馈：位置权重大于航向权重，横向偏差优先修正；转角权重与转角增量权重限制修正幅度与指令跳变。参考曲率、输入约束与预测时域共同改变等效增益，式~\eqref{eq:ltv} 说明偏差如何进入控制，实际控制量仍由优化问题给出。
+
+\end{document}

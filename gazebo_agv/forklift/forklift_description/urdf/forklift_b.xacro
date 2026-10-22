@@ -1,0 +1,949 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  Forklift model ported from forklift-gazebo-lidar-wideanglecamera (ROS1 Noetic /
+  Gazebo Classic) to this workspace's ROS2 Humble + Gazebo Fortress setup.
+
+  Differences versus the upstream forklift_b.urdf:
+  * Body visuals use the upstream SM_Forklift_* meshes, recovered from the ROS1
+    workspace's uncommitted working tree and stored in this package's meshes/.
+    Origins and rpy are copied verbatim; the scale is not, because
+    SM_Forklift_Body_B01_01.obj is the one mesh in the set exported in metres
+    (see the note on the Body visual). The other 29 keep the upstream 0.01.
+    The VLP16 mesh (package://velodyne_description) is still unavailable, so the
+    lidar keeps its primitive stand-in.
+  * Those meshes ship almost no colour: 29 of the 30 have no UVs and no .mtl, so
+    they are tinted by the flat per-visual materials defined below, measured off
+    the one atlas that does exist. See the materials block for the derivation.
+  * The forks are placeholder primitives on the lift link: the mesh set has no
+    fork geometry. Visual only; contact stays with the tuned base_link proxy.
+  * Collisions stay primitive on purpose: the upstream mesh collisions (Body
+    14 MB, OperatorCab 7 MB) are far too heavy for contact solving, and the
+    boxes/cylinders here are what the safety regions and AMCL were tuned against.
+  * The upstream dual fisheye cameras were removed. Sensors are the 16-beam
+    lidar (tower top, z=3.5 m), a 2D navigation laser at the fork front
+    (z=0.30 m, 180 deg towards the forks) that feeds AMCL and the safety
+    regions, and a RealSense D435 rgbd_camera on the mast (z=1.0 m, 20 deg
+    down) for pallet detection, all following the gz-sim convention
+    (<sensor> + <topic> + <gz_frame_id>), matching cititruck_description.
+  * A base_footprint root link was added (localization/task stack convention),
+    and the lift_joint is driven by GazeboRosForkLifter like the cititruck.
+  * Drive uses this workspace's single-steering-wheel scheme: the GazeboRosSteerDrive
+    plugin from gazebo_plugins_agv (same as cititruck) drives the rear steering pivot
+    (back_wheel_joints_back_wheel_swivel) plus the drive wheel (back_wheel_drive),
+    with the four front rollers acting as the passive fixed wheels. The drive joint
+    axis is flipped to "-1 0 0" so a positive cmd_vel drives towards +x, and the
+    steering range is widened from the upstream +/-60 deg to +/-90 deg like the
+    cititruck, since the plugin steers by joint velocity.
+
+  Frame conventions kept from upstream: forks point towards -x, the steered drive
+  wheel and operator cab are on the +x side, the sensor tower reaches z=3.5 m.
+-->
+<robot xmlns:xacro="http://ros.org/wiki/xacro" name="forklift_b">
+
+  <xacro:arg name="sensor_prefix" default=""/>
+  <xacro:arg name="frame_prefix" default=""/>
+  <xacro:arg name="controller_prefix" default=""/>
+
+  <!-- ============================ materials ============================
+       Flat diffuse colours for the mesh visuals below. The recovered
+       SM_Forklift_* meshes carry no usable colour of their own: 29 of the 30
+       have zero UV records and no .mtl reference at all, so no texture can be
+       mapped onto them, and the one colour-bearing artifact, the Body's UDIM
+       albedo atlas, bakes its paint into tiles that were measured not to
+       separate by part (every tile's 3D bounding box equals the whole body).
+       Per-visual flat colour is therefore the mechanism, and the values are
+       taken from the UV-masked measurement of that atlas, which excludes the
+       UE gutter (#393A3F) that otherwise dominates every tile's histogram:
+         #383838 charcoal, 50-97% of every tile -> forklift_charcoal
+         #D8D8D8 white,    55% of tile 1005     -> forklift_white
+         #C8C8C8 / #969698 grey                 -> forklift_steel
+       The other two texture sheets confirm the livery and add nothing
+       chromatic: T_Forklift_B1_Decal_Albedo.png is the placard sheet
+       (light-grey art on dark, plus the tan #786848 brand bands that also fill
+       32% of tile 1007), and T_Forklift_B1_Glass_Albedo.png is near-colourless
+       panes and frames with a rust-orange accent. No blue appears in any of
+       the three, so the assimp material M_Forklift_B1_Blue (Kd 0.064 0.323 1)
+       is not used: it carries the same map_Kd atlas as M_Forklift_B1_Body, so
+       the atlas, not that Kd, is what would have decided how its faces
+       look.
+       Tan and rust-orange stay unclaimed. Both are branding on the decal
+       artwork, which the decal visuals already represent in white, so no
+       single visual is entirely either, and an entry nothing references
+       would tell a reader that some part wears that colour when none does.
+       Every material declared below is referenced by at least one visual;
+       test_forklift_xacro.py enforces that in both directions.
+       Values here are the same inline <material><color> form the sensor links
+       already use, so RViz and gz-sim both pick them up.
+  -->
+  <material name="forklift_charcoal">
+    <color rgba="0.22 0.22 0.22 1"/>
+  </material>
+  <material name="forklift_steel">
+    <color rgba="0.60 0.62 0.65 1"/>
+  </material>
+  <material name="forklift_tine">
+    <color rgba="0.72 0.74 0.76 1"/>
+  </material>
+  <material name="forklift_white">
+    <color rgba="0.85 0.85 0.85 1"/>
+  </material>
+  <material name="forklift_chain">
+    <color rgba="0.35 0.35 0.38 1"/>
+  </material>
+  <material name="forklift_rubber">
+    <color rgba="0.06 0.06 0.07 1"/>
+  </material>
+  <!-- The one value not measured off the asset: its glass albedo is
+       near-colourless (light panes and frames, no blue), so this faint cool
+       tint is only what the panes need to read as glazing rather than as holes
+       punched in the cab. -->
+  <material name="forklift_glass">
+    <color rgba="0.82 0.86 0.88 0.45"/>
+  </material>
+
+  <!-- ============================= joints ============================= -->
+
+  <!-- root frame on the ground, required by the localization/task stack
+       (AMCL base frame and the steer-drive odom child, like the cititruck) -->
+  <joint name="base_footprint_joint" type="fixed">
+    <parent link="base_footprint"/>
+    <child link="base_link"/>
+    <origin xyz="0 0 0" rpy="0 0 0"/>
+  </joint>
+
+  <!-- RealSense D435 on the mast front (height 1 m, pitched 20 deg down towards
+       the forks/pallet approach zone); rpy (0, +0.349, pi) tips the camera
+       +x axis 20 deg below horizontal, then flips it towards -x. Same sensor
+       spec (rgbd_camera, 87 deg hfov, 0.105-10 m) and frame naming as the
+       cititruck's realsense_d435, so the shared bridge/pallet-detection
+       conventions apply. -->
+  <joint name="realsense_d435_joint" type="fixed">
+    <parent link="base_link"/>
+    <child link="realsense_d435_link"/>
+    <origin xyz="-0.10 0 1.0" rpy="0 0.349066 3.1415927"/>
+  </joint>
+  <joint name="realsense_d435_color_optical_joint" type="fixed">
+    <parent link="realsense_d435_link"/>
+    <child link="realsense_d435_color_optical_frame"/>
+    <origin xyz="0 0 0" rpy="-1.5707963 0 -1.5707963"/>
+  </joint>
+
+  <!-- 2D floor laser at the fork front (cititruck's laser2d_floor / SICK role);
+       rpy (0,0,pi) points its +x frame axis towards the fork side so the
+       +/-90 deg scan covers the fork hemisphere (the chassis blocks the rear
+       half). Feeds the safety regions and AMCL in worlds with low walls. -->
+  <joint name="laser2d_floor_joint" type="fixed">
+    <parent link="base_link"/>
+    <child link="laser2d_floor_link"/>
+    <origin xyz="-1.30 0 0.30" rpy="0 0 3.141592653589793"/>
+  </joint>
+
+  <!-- 2D top laser above the sensor tower (cititruck's laser2d_top / LS2000
+       role): full 360 deg FOV for AMCL. Mounted at z=3.56, just above the
+       velodyne collision cylinder (top at 3.525) and the mast (top at 3.475),
+       so no self-occlusion. Only worlds with walls taller than ~3.5 m
+       (warehouse, robot_lab) give it features to match. -->
+  <joint name="laser2d_top_joint" type="fixed">
+    <parent link="base_link"/>
+    <child link="laser2d_top_link"/>
+    <origin xyz="0 0 3.56" rpy="0 0 0"/>
+  </joint>
+
+  <joint name="back_left_roller" type="continuous">
+    <origin xyz="-0.7175298 0.499 0.0782947" rpy="0. 0. -1.5707964"/>
+    <parent link="base_link"/>
+    <child link="roller_back_left"/>
+    <axis xyz="1. 0. 0."/>
+  </joint>
+
+  <joint name="back_right_roller" type="continuous">
+    <origin xyz="-0.7175298 -0.4936301 0.0782947" rpy="0. 0. -1.5707964"/>
+    <parent link="base_link"/>
+    <child link="roller_back_right"/>
+    <axis xyz="1. 0. 0."/>
+  </joint>
+
+  <joint name="front_left_roller" type="continuous">
+    <origin xyz="-0.91012 0.499 0.0782944" rpy="0. 0. -1.5707964"/>
+    <parent link="base_link"/>
+    <child link="roller_front_left"/>
+    <axis xyz="1. 0. 0."/>
+  </joint>
+
+  <joint name="front_right_roller" type="continuous">
+    <origin xyz="-0.91012 -0.4936301 0.0782947" rpy="0. 0. -1.5707964"/>
+    <parent link="base_link"/>
+    <child link="roller_front_right"/>
+    <axis xyz="1. 0. 0."/>
+  </joint>
+
+  <joint name="back_wheel_drive" type="continuous">
+    <origin xyz="0.07109 0.0023811 -0.1977193" rpy="0. 0. 0."/>
+    <parent link="forklift_b_back_wheel_swivel"/>
+    <child link="back_wheel"/>
+    <!-- axis flipped from upstream "1 0 0": with the swivel frame rotated -90 deg
+         about z, "-1 0 0" maps to +y in base_link, so a positive drive velocity
+         (positive cmd_vel) rolls the forklift towards +x like the cititruck -->
+    <axis xyz="-1. 0. 0."/>
+  </joint>
+
+  <joint name="back_wheel_joints_back_wheel_swivel" type="revolute">
+    <origin xyz="0.5775399 0.07873 0.3357546" rpy="0. 0. -1.5707964"/>
+    <parent link="base_link"/>
+    <child link="forklift_b_back_wheel_swivel"/>
+    <axis xyz="0. 0. 1."/>
+    <!-- widened from upstream +/-1.047 to the cititruck's +/-1.57 steering range,
+         because GazeboRosSteerDrive steers this joint by velocity -->
+    <limit lower="-1.57" upper="1.57" effort="123" velocity="1.0"/>
+    <dynamics damping="0.1" friction="0.05"/>
+  </joint>
+
+  <joint name="lift_joint" type="prismatic">
+    <origin xyz="0. 0. 0." rpy="0. 0. -1.5707964"/>
+    <parent link="base_link"/>
+    <child link="lift"/>
+    <axis xyz="0. 0. 1."/>
+    <limit lower="-0.15" upper="2." effort="123" velocity="1.0"/>
+    <dynamics damping="0.05" friction="0.02"/>
+  </joint>
+
+  <joint name="velodyne_joint" type="fixed">
+    <parent link="base_link"/>
+    <child link="velodyne_link"/>
+    <origin xyz="0.075 0 3.5" rpy="0 0 0"/>
+  </joint>
+
+  <!-- ============================= links ============================= -->
+
+  <!-- fictitious ground root (no inertia), navigation stack depends on it -->
+  <link name="base_footprint"/>
+
+  <link name="base_link">
+    <inertial>
+      <mass value="50.0"/>
+      <origin xyz="0 0 0"/>
+      <inertia ixx="0.05" ixy="0" ixz="0" iyy="0.05" iyz="0" izz="0.05"/>
+    </inertial>
+
+    <!-- body: upstream SM_Forklift_* meshes, recovered from the ROS1 project's
+         working tree (they were never committed there either). Origins and rpy
+         are copied verbatim from the upstream forklift_b.urdf so the model stays
+         traceable against it; the Body's scale is the one deliberate exception,
+         explained on that visual below. -->
+    <visual>
+      <origin xyz="0.5115191 0.0004539 -0.0079459" rpy="0 0 -1.5707964"/>
+      <geometry>
+        <mesh filename="package://forklift_description/meshes/SM_Forklift_RightChainWheel_B01_01.obj" scale="0.01 0.01 0.01"/>
+      </geometry>
+      <material name="forklift_steel"/>
+    </visual>
+    <visual>
+      <origin xyz="0.5115191 0.0004539 -0.0079459" rpy="0 0 -1.5707964"/>
+      <geometry>
+        <mesh filename="package://forklift_description/meshes/SM_Forklift_CenterChain_B01_01.obj" scale="0.01 0.01 0.01"/>
+      </geometry>
+      <material name="forklift_chain"/>
+    </visual>
+    <visual>
+      <origin xyz="0.5115191 0.0004539 -0.0079459" rpy="0 0 -1.5707964"/>
+      <geometry>
+        <mesh filename="package://forklift_description/meshes/SM_Forklift_LeftChainWheel_B01_01.obj" scale="0.01 0.01 0.01"/>
+      </geometry>
+      <material name="forklift_steel"/>
+    </visual>
+    <visual>
+      <origin xyz="0.5115191 0.0004539 -0.0079459" rpy="0 0 -1.5707964"/>
+      <geometry>
+        <mesh filename="package://forklift_description/meshes/SM_Forklift_RightHose_B01_01.obj" scale="0.01 0.01 0.01"/>
+      </geometry>
+      <material name="forklift_rubber"/>
+    </visual>
+    <visual>
+      <origin xyz="0.5115191 0.0004539 -0.0079459" rpy="0 0 -1.5707964"/>
+      <geometry>
+        <mesh filename="package://forklift_description/meshes/SM_Forklift_LeftHose_B01_01.obj" scale="0.01 0.01 0.01"/>
+      </geometry>
+      <material name="forklift_rubber"/>
+    </visual>
+    <visual>
+      <origin xyz="0.5115191 0.0004539 -0.0079459" rpy="0 0 -1.5707964"/>
+      <geometry>
+        <mesh filename="package://forklift_description/meshes/SM_Forklift_HoseWheel_B01_01.obj" scale="0.01 0.01 0.01"/>
+      </geometry>
+      <material name="forklift_steel"/>
+    </visual>
+    <visual>
+      <origin xyz="0.5115191 0.0004539 -0.0079459" rpy="0 0 -1.5707964"/>
+      <geometry>
+        <mesh filename="package://forklift_description/meshes/SM_Forklift_CenterChainWheel_B01_01.obj" scale="0.01 0.01 0.01"/>
+      </geometry>
+      <material name="forklift_steel"/>
+    </visual>
+    <visual>
+      <origin xyz="0.5115191 0.0004539 -0.0079459" rpy="0 0 -1.5707964"/>
+      <geometry>
+        <mesh filename="package://forklift_description/meshes/SM_Forklift_OperatorCabTopWheels_B01_01.obj" scale="0.01 0.01 0.01"/>
+      </geometry>
+      <material name="forklift_steel"/>
+    </visual>
+    <visual>
+      <origin xyz="0.5115191 0.0004539 -0.0079458" rpy="0 0 -1.5707964"/>
+      <geometry>
+        <mesh filename="package://forklift_description/meshes/SM_Forklift_OperatorCabBotWheels_B01_01.obj" scale="0.01 0.01 0.01"/>
+      </geometry>
+      <material name="forklift_steel"/>
+    </visual>
+    <visual>
+      <origin xyz="0.5115191 0.0004539 -0.0079458" rpy="0 0 -1.5707964"/>
+      <geometry>
+        <mesh filename="package://forklift_description/meshes/SM_Forklift_LiftBotWheels_B01_01.obj" scale="0.01 0.01 0.01"/>
+      </geometry>
+      <material name="forklift_steel"/>
+    </visual>
+    <visual>
+      <origin xyz="0.5115191 0.0004539 -0.0079459" rpy="0 0 -1.5707964"/>
+      <geometry>
+        <mesh filename="package://forklift_description/meshes/SM_Forklift_LiftTopWheels_B01_01.obj" scale="0.01 0.01 0.01"/>
+      </geometry>
+      <material name="forklift_steel"/>
+    </visual>
+    <visual>
+      <origin xyz="0.5115191 0.0004539 -0.0079459" rpy="0 0 -1.5707964"/>
+      <geometry>
+        <mesh filename="package://forklift_description/meshes/SM_Forklift_MastTopWheels_B01_01.obj" scale="0.01 0.01 0.01"/>
+      </geometry>
+      <material name="forklift_steel"/>
+    </visual>
+    <visual>
+      <origin xyz="0.5115191 0.0004539 -0.0079458" rpy="0 0 -1.5707964"/>
+      <geometry>
+        <mesh filename="package://forklift_description/meshes/SM_Forklift_MastBottomWheels_B01_01.obj" scale="0.01 0.01 0.01"/>
+      </geometry>
+      <material name="forklift_steel"/>
+    </visual>
+    <visual>
+      <origin xyz="0.5115191 0.0004539 -0.0079459" rpy="0 0 -1.5707964"/>
+      <geometry>
+        <mesh filename="package://forklift_description/meshes/SM_Forklift_CenterHydralicLift_B01_01.obj" scale="0.01 0.01 0.01"/>
+      </geometry>
+      <material name="forklift_steel"/>
+    </visual>
+    <visual>
+      <origin xyz="0.5115191 0.0004539 -0.0079459" rpy="0 0 -1.5707964"/>
+      <geometry>
+        <mesh filename="package://forklift_description/meshes/SM_Forklift_HydraulicSystem_B01_01.obj" scale="0.01 0.01 0.01"/>
+      </geometry>
+      <material name="forklift_steel"/>
+    </visual>
+    <visual>
+      <origin xyz="0.5115191 0.0004539 -0.0079459" rpy="0 0 -1.5707964"/>
+      <geometry>
+        <mesh filename="package://forklift_description/meshes/SM_Forklift_LeftChain_B01_01.obj" scale="0.01 0.01 0.01"/>
+      </geometry>
+      <material name="forklift_chain"/>
+    </visual>
+    <visual>
+      <origin xyz="0.5115191 0.0004539 -0.0079459" rpy="0 0 -1.5707964"/>
+      <geometry>
+        <mesh filename="package://forklift_description/meshes/SM_Forklift_RightChain_B01_01.obj" scale="0.01 0.01 0.01"/>
+      </geometry>
+      <material name="forklift_chain"/>
+    </visual>
+    <visual>
+      <origin xyz="0.511519 0.0004539 -0.0079459" rpy="0 0 -1.5707964"/>
+      <geometry>
+        <!-- scale 1 1 1, NOT the 0.01 the other 29 meshes use: this one mesh is
+             exported in metres (raw AABB 1.13 x 1.87 x 2.77, "# Blender 4.3.2"
+             header, the only mesh with UVs), so 0.01 shrank the whole chassis,
+             mast and straddle legs to a 1-3 cm speck. Measured against the
+             primitives below: at scale 1 the body spans base_link
+             x [-0.99, 0.89] y [-0.53, 0.53] z [0.03, 2.80], matching the
+             1.40 x 1.05 x 0.64 chassis and 3.35 tall mast collision boxes. -->
+        <mesh filename="package://forklift_description/meshes/SM_Forklift_Body_B01_01.obj" scale="1 1 1"/>
+      </geometry>
+      <material name="forklift_charcoal"/>
+    </visual>
+    <visual>
+      <origin xyz="0.5115191 0.0004539 -0.0079459" rpy="0 0 -1.5707964"/>
+      <geometry>
+        <mesh filename="package://forklift_description/meshes/SM_Forklift_BodyDecal_B01_01.obj" scale="0.01 0.01 0.01"/>
+      </geometry>
+      <material name="forklift_white"/>
+    </visual>
+    <visual>
+      <origin xyz="0.5115191 0.0004539 -0.0079459" rpy="0 0 -1.5707964"/>
+      <geometry>
+        <mesh filename="package://forklift_description/meshes/SM_Forklift_BodyGlass_B01_01.obj" scale="0.01 0.01 0.01"/>
+      </geometry>
+      <material name="forklift_glass"/>
+    </visual>
+
+    <collision>
+      <origin xyz="0.15 0 0.44" rpy="0 0 0"/>
+      <geometry>
+        <box size="1.40 1.05 0.64"/>
+      </geometry>
+    </collision>
+    <collision>
+      <origin xyz="0.08 0 1.80" rpy="0 0 0"/>
+      <geometry>
+        <box size="0.16 0.85 3.35"/>
+      </geometry>
+    </collision>
+    <collision>
+      <origin xyz="-0.78 0 0.12" rpy="0 0 0"/>
+      <geometry>
+        <box size="0.90 0.85 0.04"/>
+      </geometry>
+    </collision>
+  </link>
+
+  <!-- RealSense D435 RGB-D camera for pallet detection -->
+  <link name="realsense_d435_link">
+    <inertial>
+      <mass value="0.072"/>
+      <origin xyz="0 0 0"/>
+      <inertia ixx="4.0e-6" ixy="0" ixz="0" iyy="5.0e-5" iyz="0" izz="5.0e-5"/>
+    </inertial>
+    <visual>
+      <origin xyz="0 0 0" rpy="0 0 0"/>
+      <geometry>
+        <box size="0.090 0.025 0.025"/>
+      </geometry>
+      <material name="forklift_dark">
+        <color rgba="0.15 0.15 0.15 1"/>
+      </material>
+    </visual>
+    <collision>
+      <origin xyz="0 0 0" rpy="0 0 0"/>
+      <geometry>
+        <box size="0.090 0.025 0.025"/>
+      </geometry>
+    </collision>
+  </link>
+  <link name="realsense_d435_color_optical_frame"/>
+
+  <!-- 2D floor laser (SICK-style) for the safety regions -->
+  <link name="laser2d_floor_link">
+    <inertial>
+      <mass value="0.1"/>
+      <origin xyz="0 0 0"/>
+      <inertia ixx="1e-5" ixy="0" ixz="0" iyy="1e-5" iyz="0" izz="1e-5"/>
+    </inertial>
+    <visual>
+      <origin xyz="0 0 0" rpy="0 0 0"/>
+      <geometry>
+        <box size="0.06 0.10 0.10"/>
+      </geometry>
+      <material name="forklift_dark">
+        <color rgba="0.15 0.15 0.15 1"/>
+      </material>
+    </visual>
+    <collision>
+      <origin xyz="0 0 0" rpy="0 0 0"/>
+      <geometry>
+        <box size="0.06 0.10 0.10"/>
+      </geometry>
+    </collision>
+  </link>
+
+  <!-- 2D top laser (LS2000-style) with a clear 360 deg view -->
+  <link name="laser2d_top_link">
+    <inertial>
+      <mass value="0.1"/>
+      <origin xyz="0 0 0"/>
+      <inertia ixx="1e-5" ixy="0" ixz="0" iyy="1e-5" iyz="0" izz="1e-5"/>
+    </inertial>
+    <visual>
+      <origin xyz="0 0 0" rpy="0 0 0"/>
+      <geometry>
+        <cylinder radius="0.045" length="0.07"/>
+      </geometry>
+      <material name="forklift_dark">
+        <color rgba="0.15 0.15 0.15 1"/>
+      </material>
+    </visual>
+    <collision>
+      <origin xyz="0 0 0" rpy="0 0 0"/>
+      <geometry>
+        <cylinder radius="0.045" length="0.07"/>
+      </geometry>
+    </collision>
+  </link>
+
+  <!-- 16-beam lidar, VLP-16 style -->
+  <link name="velodyne_link">
+    <inertial>
+      <mass value="0.1"/>
+      <origin xyz="0 0 0"/>
+      <inertia ixx="1e-5" ixy="0" ixz="0" iyy="1e-5" iyz="0" izz="1e-5"/>
+    </inertial>
+    <visual>
+      <origin xyz="0 0 -0.2" rpy="0 0 0"/>
+      <geometry>
+        <cylinder radius="0.05" length="0.06"/>
+      </geometry>
+      <material name="GazeboGrey">
+        <color rgba="0.5 0.5 0.5 1"/>
+      </material>
+    </visual>
+    <collision>
+      <origin xyz="0 0 0" rpy="0 0 0"/>
+      <geometry>
+        <cylinder radius="0.1" length="0.05"/>
+      </geometry>
+    </collision>
+  </link>
+
+  <link name="back_wheel">
+    <inertial>
+      <mass value="0.5"/>
+      <origin xyz="0 0 0"/>
+      <inertia ixx="0.05" ixy="0" ixz="0" iyy="0.05" iyz="0" izz="0.05"/>
+    </inertial>
+    <!-- real wheel mesh; the r=0.16 sphere below stays as the collision and is
+         what the steer-drive plugin's wheelDiameter=0.32 refers to -->
+    <visual>
+      <origin xyz="-0.0080899 -0.0684045 -0.1639691" rpy="0. 0. -0."/>
+      <geometry>
+        <mesh filename="package://forklift_description/meshes/SM_Forklift_BackWheel_B01_01.obj" scale="0.01 0.01 0.01"/>
+      </geometry>
+      <material name="forklift_rubber"/>
+    </visual>
+    <visual>
+      <origin xyz="0.015 -0.000001 -0. " rpy="0. 0. -0."/>
+      <geometry>
+        <sphere radius="0.16"/>
+      </geometry>
+      <material name="forklift_rubber"/>
+    </visual>
+    <collision>
+      <origin xyz="0.015 -0.000001 -0. " rpy="0. 0. -0."/>
+      <geometry>
+        <sphere radius="0.16"/>
+      </geometry>
+    </collision>
+  </link>
+
+  <!-- steering fork of the drive wheel; mesh for the look, the slim cylinder
+       below stays as the collision so the swivel does not snag on pallets -->
+  <link name="forklift_b_back_wheel_swivel">
+    <inertial>
+      <mass value="0.5"/>
+      <origin xyz="0 0 0"/>
+      <inertia ixx="0.05" ixy="0" ixz="0" iyy="0.05" iyz="0" izz="0.05"/>
+    </inertial>
+    <visual>
+      <origin xyz="0.0782744 -0.0660223 -0.3616884" rpy="0 0 0"/>
+      <geometry>
+        <mesh filename="package://forklift_description/meshes/SM_Forklift_BackWheelbase_B01_01.obj" scale="0.01 0.01 0.01"/>
+      </geometry>
+      <material name="forklift_charcoal"/>
+    </visual>
+    <collision>
+      <origin xyz="0.0782744 -0.0660223 -0.3616884" rpy="0 0 0"/>
+      <geometry>
+        <cylinder radius="0.05" length="0.25"/>
+      </geometry>
+    </collision>
+  </link>
+
+  <!-- moving lift carriage: upstream puts the operator cab on this link, so the
+       cab travels with the prismatic lift_joint. Real meshes for the look; the
+       box below stays as the collision (upstream used the 7 MB cab mesh, which
+       is too heavy for contact solving here). -->
+  <link name="lift">
+    <inertial>
+      <mass value="0.5"/>
+      <origin xyz="0 0 0"/>
+      <inertia ixx="0.05" ixy="0" ixz="0" iyy="0.05" iyz="0" izz="0.05"/>
+    </inertial>
+    <visual>
+      <origin xyz="-0.0004539 0.5115191 -0.0079459" rpy="0 0 0"/>
+      <geometry>
+        <mesh filename="package://forklift_description/meshes/SM_Forklift_OperatorCabGlass_B01_01.obj" scale="0.01 0.01 0.01"/>
+      </geometry>
+      <material name="forklift_glass"/>
+    </visual>
+    <visual>
+      <origin xyz="-0.0004539 0.5115191 -0.0079459" rpy="0 0 0"/>
+      <geometry>
+        <mesh filename="package://forklift_description/meshes/SM_Forklift_OperatorCab_B01_01.obj" scale="0.01 0.01 0.01"/>
+      </geometry>
+      <material name="forklift_charcoal"/>
+    </visual>
+    <visual>
+      <origin xyz="-0.0004539 0.5115191 -0.0079459" rpy="0 0 0"/>
+      <geometry>
+        <mesh filename="package://forklift_description/meshes/SM_Forklift_OperatorCabDecal_B01_01.obj" scale="0.01 0.01 0.01"/>
+      </geometry>
+      <material name="forklift_white"/>
+    </visual>
+    <visual>
+      <origin xyz="-0.0004539 0.511519 -0.0079458" rpy="0 0 0"/>
+      <geometry>
+        <mesh filename="package://forklift_description/meshes/SM_Forklift_OperatorCabPedal_B01_01.obj" scale="0.01 0.01 0.01"/>
+      </geometry>
+      <material name="forklift_rubber"/>
+    </visual>
+
+    <!-- Placeholder fork tines. The recovered mesh set contains no fork
+         geometry, and the upstream model had none either: the forks existed
+         only as the 0.90 x 0.85 x 0.04 collision proxy on base_link. These are
+         visuals on the lift link, so they travel with forkJoint.
+
+         Height: GazeboRosForkLifter targets joint position = heightCommand()
+         + forkHeightOrigin (0.1 here), so at cmd_fork 0 the lift link sits at
+         +0.1 and the boxes below land at base_link z in [0.08, 0.12].
+
+         Geometry from two independent sources that agree:
+         * pallet_pickup_confirmation.hpp: pockets y 0.12..0.29 and
+           -0.29..-0.12 (centres +/-0.205, 0.17 wide), pocket_z 0.02..0.12,
+           minimum_insertion_depth 0.45. The 0.14 wide tine at y +/-0.205
+           clears both pocket walls by 15 mm, and its 40 mm thickness sits
+           inside the 100 mm pocket with 0.06 m below it and the top flush.
+         * the tuned collision proxy box 0.90 0.85 0.04 at (-0.78 0 0.12):
+           same length, same x span [-1.23, -0.33], same 40 mm thickness.
+
+         Visual ONLY, on purpose: giving these a collision would change the
+         contact behaviour that the safety regions, AMCL and the encoder
+         odometry were tuned against, so the base_link proxy stays the single
+         source of truth for contact. Being massless, they also add no load to
+         the lift, which is the point of calling them placeholders; swap them
+         for real fork meshes with inertia when the lift dynamics matter. -->
+    <visual>
+      <origin xyz="-0.205 -0.78 0" rpy="0 0 -1.5707964"/>
+      <geometry>
+        <box size="0.90 0.14 0.04"/>
+      </geometry>
+      <material name="forklift_tine"/>
+    </visual>
+    <visual>
+      <origin xyz="0.205 -0.78 0" rpy="0 0 -1.5707964"/>
+      <geometry>
+        <box size="0.90 0.14 0.04"/>
+      </geometry>
+      <material name="forklift_tine"/>
+    </visual>
+    <collision>
+      <origin xyz="-0.0004539 0.5115 1.05" rpy="0 0 0"/>
+      <geometry>
+        <box size="1.05 0.90 0.80"/>
+      </geometry>
+    </collision>
+  </link>
+
+  <link name="roller_back_left">
+    <inertial>
+      <mass value="0.5"/>
+      <origin xyz="0 0 0"/>
+      <inertia ixx="0.05" ixy="0" ixz="0" iyy="0.05" iyz="0" izz="0.05"/>
+    </inertial>
+    <visual>
+      <origin xyz="-0.4994511 1.2290528 -0.0862405" rpy="0. 0. -0."/>
+      <geometry>
+        <mesh filename="package://forklift_description/meshes/SM_Forklift_LeadWheelsBackLeft_B01_01.obj" scale="0.01 0.01 0.01"/>
+      </geometry>
+      <material name="forklift_rubber"/>
+    </visual>
+    <visual>
+      <origin xyz="0. -0.0000002 -0. " rpy="0 1.5707964 0. "/>
+      <geometry>
+        <cylinder radius="0.08" length="0.08"/>
+      </geometry>
+      <material name="forklift_steel"/>
+    </visual>
+    <collision>
+      <origin xyz="0. -0.0000002 -0. " rpy="0 1.5707964 0. "/>
+      <geometry>
+        <cylinder radius="0.08" length="0.08"/>
+      </geometry>
+    </collision>
+  </link>
+
+  <link name="roller_back_right">
+    <inertial>
+      <mass value="0.5"/>
+      <origin xyz="0 0 0"/>
+      <inertia ixx="0.05" ixy="0" ixz="0" iyy="0.05" iyz="0" izz="0.05"/>
+    </inertial>
+    <visual>
+      <origin xyz="0.4931741 1.2290528 -0.0862405" rpy="0. 0. -0."/>
+      <geometry>
+        <mesh filename="package://forklift_description/meshes/SM_Forklift_LeadWheelsBackRight_B01_01.obj" scale="0.01 0.01 0.01"/>
+      </geometry>
+      <material name="forklift_rubber"/>
+    </visual>
+    <visual>
+      <origin xyz="-0.0000001 -0.0000002 -0. " rpy="0 1.5707964 0. "/>
+      <geometry>
+        <cylinder radius="0.08" length="0.08"/>
+      </geometry>
+      <material name="forklift_steel"/>
+    </visual>
+    <collision>
+      <origin xyz="-0.0000001 -0.0000002 -0. " rpy="0 1.5707964 0. "/>
+      <geometry>
+        <cylinder radius="0.08" length="0.08"/>
+      </geometry>
+    </collision>
+  </link>
+
+  <link name="roller_front_left">
+    <inertial>
+      <mass value="0.5"/>
+      <origin xyz="0 0 0"/>
+      <inertia ixx="0.05" ixy="0" ixz="0" iyy="0.05" iyz="0" izz="0.05"/>
+    </inertial>
+    <visual>
+      <origin xyz="-0.4994511 1.421635 -0.0862405" rpy="0. 0. -0."/>
+      <geometry>
+        <mesh filename="package://forklift_description/meshes/SM_Forklift_LeadWheelsFrontLeft_B01_01.obj" scale="0.01 0.01 0.01"/>
+      </geometry>
+      <material name="forklift_rubber"/>
+    </visual>
+    <visual>
+      <origin xyz="0. 0. 0." rpy="0 1.5707964 0. "/>
+      <geometry>
+        <cylinder radius="0.08" length="0.08"/>
+      </geometry>
+      <material name="forklift_steel"/>
+    </visual>
+    <collision>
+      <origin xyz="0. 0. 0." rpy="0 1.5707964 0. "/>
+      <geometry>
+        <cylinder radius="0.08" length="0.08"/>
+      </geometry>
+    </collision>
+  </link>
+
+  <link name="roller_front_right">
+    <inertial>
+      <mass value="0.5"/>
+      <origin xyz="0 0 0"/>
+      <inertia ixx="0.05" ixy="0" ixz="0" iyy="0.05" iyz="0" izz="0.05"/>
+    </inertial>
+    <visual>
+      <origin xyz="0.4931741 1.421635 -0.0862405" rpy="0. 0. -0."/>
+      <geometry>
+        <mesh filename="package://forklift_description/meshes/SM_Forklift_LeadWheelsFrontRight_B01_01.obj" scale="0.01 0.01 0.01"/>
+      </geometry>
+      <material name="forklift_rubber"/>
+    </visual>
+    <visual>
+      <origin xyz="-0.0000001 0. -0. " rpy="0 1.5707964 0. "/>
+      <geometry>
+        <cylinder radius="0.08" length="0.08"/>
+      </geometry>
+      <material name="forklift_steel"/>
+    </visual>
+    <collision>
+      <origin xyz="-0.0000001 0. -0. " rpy="0 1.5707964 0. "/>
+      <geometry>
+        <cylinder radius="0.08" length="0.08"/>
+      </geometry>
+    </collision>
+  </link>
+
+  <!-- ========================= gazebo sensors ========================= -->
+
+  <!-- RealSense D435; gz-sim rgbd_camera publishes image on <topic>,
+       camera_info/depth_image/points on <topic>/... suffixes -->
+  <gazebo reference="realsense_d435_link">
+    <sensor name="realsense_d435_depth_sensor" type="depth">
+      <always_on>true</always_on>
+      <update_rate>30</update_rate>
+      <camera>
+        <horizontal_fov>1.518436</horizontal_fov>
+        <image>
+          <format>B8G8R8</format>
+          <width>640</width>
+          <height>480</height>
+        </image>
+        <clip>
+          <near>0.105</near>
+          <far>10.0</far>
+        </clip>
+        <noise>
+          <type>gaussian</type>
+          <mean>0.0</mean>
+          <stddev>0.002</stddev>
+        </noise>
+      </camera>
+      <plugin name="kinect_camera_controller" filename="libgazebo_ros_openni_kinect.so">
+        <alwaysOn>true</alwaysOn>
+        <updateRate>30</updateRate>
+        <cameraName>$(arg sensor_prefix)realsense_d435</cameraName>
+        <imageTopicName>color/image_raw</imageTopicName>
+        <cameraInfoTopicName>color/camera_info</cameraInfoTopicName>
+        <depthImageTopicName>depth/image_raw</depthImageTopicName>
+        <depthImageCameraInfoTopicName>depth/camera_info</depthImageCameraInfoTopicName>
+        <pointCloudTopicName>depth/color/points</pointCloudTopicName>
+        <frameName>$(arg frame_prefix)realsense_d435_color_optical_frame</frameName>
+        <pointCloudCutoff>0.105</pointCloudCutoff>
+        <pointCloudCutoffMax>10.0</pointCloudCutoffMax>
+        <baseline>0.0</baseline>
+        <distortionK1>0.0</distortionK1>
+        <distortionK2>0.0</distortionK2>
+        <distortionK3>0.0</distortionK3>
+        <distortionT1>0.0</distortionT1>
+        <distortionT2>0.0</distortionT2>
+        <CxPrime>0.0</CxPrime>
+        <Cx>0.0</Cx>
+        <Cy>0.0</Cy>
+        <focalLength>0.0</focalLength>
+        <hackBaseline>0.07</hackBaseline>
+      </plugin>
+    </sensor>
+  </gazebo>
+
+  <gazebo reference="laser2d_floor_link">
+    <sensor name="laser2d_floor" type="gpu_ray">
+      <always_on>true</always_on>
+      <update_rate>40</update_rate>
+      <ray>
+        <scan>
+          <horizontal>
+            <samples>540</samples>
+            <resolution>1</resolution>
+            <min_angle>-1.5707963</min_angle>
+            <max_angle>1.5707963</max_angle>
+          </horizontal>
+        </scan>
+        <range>
+          <min>0.10</min>
+          <max>30.0</max>
+          <resolution>0.01</resolution>
+        </range>
+        <noise>
+          <type>gaussian</type>
+          <mean>0.0</mean>
+          <stddev>0.01</stddev>
+        </noise>
+      </ray>
+      <plugin name="gazebo_ros_laser_controller" filename="libgazebo_ros_gpu_laser.so">
+        <topicName>$(arg sensor_prefix)laser2d_floor</topicName>
+        <frameName>$(arg frame_prefix)laser2d_floor_link</frameName>
+      </plugin>
+    </sensor>
+  </gazebo>
+
+  <!-- cititruck LS2000 spec: 630 beams, 360 deg, 0.1-20 m, 16 Hz -->
+  <gazebo reference="laser2d_top_link">
+    <sensor name="laser2d_top" type="gpu_ray">
+      <always_on>true</always_on>
+      <update_rate>16</update_rate>
+      <ray>
+        <scan>
+          <horizontal>
+            <samples>630</samples>
+            <resolution>1</resolution>
+            <min_angle>-3.1415926</min_angle>
+            <max_angle>3.1415926</max_angle>
+          </horizontal>
+        </scan>
+        <range>
+          <min>0.10</min>
+          <max>20.0</max>
+          <resolution>0.01</resolution>
+        </range>
+        <noise>
+          <type>gaussian</type>
+          <mean>0.0</mean>
+          <stddev>0.01</stddev>
+        </noise>
+      </ray>
+      <plugin name="gazebo_ros_laser_controller" filename="libgazebo_ros_gpu_laser.so">
+        <topicName>$(arg sensor_prefix)laser2d_top</topicName>
+        <frameName>$(arg frame_prefix)laser2d_top_link</frameName>
+      </plugin>
+    </sensor>
+  </gazebo>
+
+  <gazebo reference="velodyne_link">
+    <sensor name="velodyne_sensor" type="gpu_ray">
+      <always_on>true</always_on>
+      <update_rate>10</update_rate>
+      <ray>
+        <scan>
+          <horizontal>
+            <samples>1875</samples>
+            <resolution>1</resolution>
+            <min_angle>-3.14</min_angle>
+            <max_angle>3.14</max_angle>
+          </horizontal>
+          <vertical>
+            <samples>16</samples>
+            <resolution>1</resolution>
+            <min_angle>-0.2618</min_angle>
+            <max_angle>0.2618</max_angle>
+          </vertical>
+        </scan>
+        <range>
+          <min>0.9</min>
+          <max>130.0</max>
+          <resolution>0.01</resolution>
+        </range>
+        <noise>
+          <type>gaussian</type>
+          <mean>0.0</mean>
+          <stddev>0.008</stddev>
+        </noise>
+      </ray>
+      <plugin name="gazebo_ros_laser_controller" filename="libgazebo_ros_gpu_laser.so">
+        <topicName>$(arg sensor_prefix)velodyne_points</topicName>
+        <frameName>velodyne_link</frameName>
+      </plugin>
+    </sensor>
+  </gazebo>
+
+  <!-- ========================= drive plugin ========================= -->
+
+  <!-- Single-steering-wheel drive, same scheme as the cititruck: the rear steering
+       pivot plus drive wheel are actuated by gazebo_plugins_agv's GazeboRosSteerDrive
+       (subscribes to cmd_vel, publishes odom + odom->base TF directly). The front
+       rollers take the role of the cititruck's fixed passive wheels. Replaces the
+       upstream two-joint libgazebo_ros_diff_drive hack. -->
+  <gazebo>
+    <plugin name="gazebo::GazeboRosSteerDrive" filename="libgazebo_ros_steer_drive.so">
+      <alwaysOn>true</alwaysOn>
+      <updateRate>100</updateRate>
+      <steerJoint>back_wheel_joints_back_wheel_swivel</steerJoint>
+      <driveJoint>back_wheel_drive</driveJoint>
+      <fixedWheelLeftJoint>roller_back_left</fixedWheelLeftJoint>
+      <fixedWheelRightJoint>roller_back_right</fixedWheelRightJoint>
+
+      <!-- drive wheel is the r=0.16 m sphere; steering pivot x=0.5775, roller
+           axle x=-0.7175 -> wheelbase 1.295 m -->
+      <wheelDiameter>0.32</wheelDiameter>
+      <steeringFixWheelDistanceX>1.295</steeringFixWheelDistanceX>
+      <steeringFixWheelDistanceY>0.0</steeringFixWheelDistanceY>
+
+      <steerTorque>1000</steerTorque>
+      <driveTorque>1000</driveTorque>
+
+      <commandTopic>$(arg controller_prefix)cmd_vel</commandTopic>
+      <odometryTopic>odom</odometryTopic>
+      <odometryFrame>$(arg frame_prefix)odom</odometryFrame>
+      <robotBaseFrame>$(arg frame_prefix)base_footprint</robotBaseFrame>
+
+      <odometrySource>encoder</odometrySource>
+      <publishWheelJointState>true</publishWheelJointState>
+    </plugin>
+  </gazebo>
+
+  <!-- Fork lift on the prismatic lift_joint, same plugin as the cititruck.
+       Subscribes to cmd_fork (height commands around forkHeightOrigin). -->
+  <gazebo>
+    <plugin name="gazebo::GazeboRosForkLifter" filename="libgazebo_ros_fork_lifter.so">
+      <alwaysOn>true</alwaysOn>
+      <updateRate>100</updateRate>
+      <forkJoint>lift_joint</forkJoint>
+      <forkHeightOrigin>0.1</forkHeightOrigin>
+      <forkTorque>100000</forkTorque>
+      <commandTopic>$(arg controller_prefix)cmd_fork</commandTopic>
+      <publishJointState>true</publishJointState>
+    </plugin>
+  </gazebo>
+
+</robot>
